@@ -12,9 +12,12 @@ The current implementation:
 - Does not upload workbooks to remote services.
 - Does not create tasks or items on external boards; the only available task creation is the optional local simulation.
 - Does not store credentials or tokens for remote connectors.
-- Does not schedule executions or perform the planned monthly close.
+- Does not install or run an automatic operating-system scheduler; the monthly close command is manual.
+- Does not authenticate with remote services or promote files to OneDrive, SharePoint, or Monday.com.
 
-When `--task-board` is used, the local JSON file contains task titles and internal metadata with normalized company names and competences. This information may be sensitive. Use only synthetic data in demonstrations, store the file in an appropriately restricted folder, and do not commit it to Git. The default `local-state/` folder is ignored by `.gitignore`; alternate paths must be protected by the user.
+When `--task-board` is used, the local JSON file contains task titles and internal metadata with normalized company names and competences. This information may be sensitive. Use only synthetic data in demonstrations, store the file in an appropriately restricted folder, and do not commit it to Git. The default `local-state/` folder and example archive directories are ignored by `.gitignore`; alternate paths must be protected by the user.
+
+The `close-month` subcommand replaces the file supplied through `--reference` with the next competence's reference only after generating the report, processing tasks, validating the candidate workbook, and archiving a copy of the previous reference. The archive directory may contain historical operational data. Restrict its permissions, maintain appropriate backups, and do not publish it in the repository.
 
 File discovery examines only files directly inside the supplied directories. It does not recurse into subdirectories. Hidden files, Excel temporary files, empty files, and unsupported extensions are ignored. A non-empty candidate workbook that fails validation stops discovery with an explicit error.
 
@@ -49,7 +52,7 @@ The reconciliation workflow reads source workbooks and generates the report at a
 
 ## Protection of generated reports
 
-The report may contain information derived from the processed workbooks. Choose an appropriate output directory, with restricted access when the data requires it.
+The report may contain information derived from the processed workbooks. The active reference and archived copy may also contain company names, quantities, and release days. Choose appropriate output and archive directories, with restricted access when the data requires it.
 
 Do not publish real reports in commits, issues, pull requests, CI messages, or screenshots. The application does not implement file encryption, access control, retention, secure disposal, or automatic report anonymization.
 
