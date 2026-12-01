@@ -126,3 +126,10 @@ def test_rejects_duplicate_companies_after_normalization() -> None:
 
     with pytest.raises(ValueError, match="duplicate company"):
         build_next_reference(report, date(2026, 12, 1))
+
+
+def test_reference_company_rejects_zero_release_records() -> None:
+    from operations_reconciliation.services.reference_generation import _reference_company
+
+    with pytest.raises(ValueError, match="at least one released record"):
+        _reference_company("ACME", 0.0, (), 0)
