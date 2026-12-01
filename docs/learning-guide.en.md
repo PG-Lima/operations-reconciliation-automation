@@ -91,6 +91,22 @@ To enable the simulation, add `--task-board "local-state/task-board.json"` to th
 
 The JSON file stores the simulator's local state. The default `local-state/` folder is listed in `.gitignore`, but alternate paths are not ignored automatically. Use synthetic data and do not publish the file. The simulation does not connect to Monday.com or create remote items.
 
+## Run the monthly close
+
+The command closes the month before the execution date. It becomes eligible on the first Monday of the following month or later. Example: with an execution date of December 7, 2026, the closed competence is November 2026.
+
+Prepare a movement workbook for the closed competence and keep the active reference file on the competence being closed. Run:
+
+```powershell
+operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json" --as-of 2026-12-07
+```
+
+The optional `--as-of` argument is intended for deterministic tests; without it, the current local date is used. The movement folder must contain a valid workbook for the competence. The active reference must have a monthly header for that same competence. The JSON task-board path is required so simulated tasks can be processed idempotently.
+
+The close generates a report, builds and validates the next reference, archives the previous reference, and only then replaces the active file. Repeating the command after a failure is supported: existing tasks are not duplicated, and the archived file is compared with the source before it is reused.
+
+The command is manual. To run it automatically on the first Monday, an operating-system scheduler still needs to be configured in the Windows or other execution environment. See [Monthly close](monthly-close.en.md) for the full execution order and limitations.
+
 ## Understand the workbook contracts
 
 ### Movement workbook
@@ -196,6 +212,6 @@ Do not reuse real employer or customer data in examples, tests, or commits. See 
 
 ## Current limitations
 
-The documented workflow runs locally. Scheduling, Monday.com integration, external task creation, automatic monthly closing, and reference promotion are not implemented in this milestone. The optional local task simulation is available; monthly closing and reference promotion remain planned.
+The documented workflow runs locally. Monthly closing is available through the manual close-month command, with archiving and validated reference promotion. The repository does not configure automatic scheduling, Monday.com integration, or task creation on external boards.
 
 The CLI runs the workflow with user-supplied workbooks; the integration test remains the self-contained demonstration that creates its own synthetic files.
