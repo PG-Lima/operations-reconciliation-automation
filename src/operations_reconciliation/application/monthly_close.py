@@ -162,8 +162,8 @@ def run_monthly_close(
 
     if not active_reference.exists() or not active_reference.is_file():
         raise FileNotFoundError(f"Active reference workbook does not exist: {active_reference}")
-    if active_reference.suffix.casefold() not in {".xlsx", ".xlsm"}:
-        raise ValueError("Active reference workbook must use .xlsx or .xlsm.")
+    if active_reference.suffix.casefold() != ".xlsx":
+        raise ValueError("Active reference workbook must use the .xlsx extension.")
     if task_board.suffix.casefold() != ".json":
         raise ValueError("Task-board storage path must use the .json extension.")
 
@@ -234,6 +234,10 @@ def run_monthly_close(
         candidate_path = Path(temporary_directory) / "next-reference.xlsx"
         write_reference_workbook(next_reference, candidate_path)
         validated_candidate = _validate_candidate(candidate_path, next_reference)
+        if already_promoted and not _same_reference(active_reference_data, validated_candidate):
+            raise ValueError(
+                "Active reference no longer matches the previously promoted monthly close."
+            )
 
         board = LocalTaskBoard(task_board)
         task_result = create_underpaid_tasks(comparison, competence, board)
