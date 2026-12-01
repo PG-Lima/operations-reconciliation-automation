@@ -165,3 +165,116 @@ def test_main_rejects_invalid_date_before_running_application(
     assert error.value.code == 2
     assert "Dates must use YYYY-MM-DD" in capsys.readouterr().err
     run.assert_not_called()
+
+
+def _monthly_close_arguments(tmp_path: Path) -> list[str]:
+    return [
+        "close-month",
+        "--movement-dir",
+        str(tmp_path / "movements"),
+        "--reference",
+        str(tmp_path / "reference.xlsx"),
+        "--archive-dir",
+        str(tmp_path / "archive"),
+        "--output-dir",
+        str(tmp_path / "reports"),
+        "--task-board",
+        str(tmp_path / "local-state" / "tasks.json"),
+    ]
+
+
+def _monthly_close_result(tmp_path: Path, *, already_promoted: bool = False):
+    return SimpleNamespace(
+        competence=date(2026, 11, 1),
+        cutoff_date=date(2026, 11, 28),
+        archived_reference_workbook=tmp_path / "archive" / "reference_2026-11_archived.xlsx",
+        active_reference_workbook=tmp_path / "reference.xlsx",
+        report_workbook=tmp_path / "reports" / "reconciliation_2026-11.xlsx",
+        task_board_result=SimpleNamespace(created_tasks=2, skipped_existing=1),
+        reference_was_already_promoted=already_promoted,
+    )
+
+
+def test_close_month_cli_runs_and_prints_monthly_result(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run = Mock(return_value=_monthly_close_result(tmp_path))
+    monkeypatch.setattr(cli, "run_monthly_close", run)
+    arguments = _monthly_close_arguments(tmp_path) + ["--as-of", "2026-12-07"]
+
+    assert cli.main(arguments) == 0
+
+    run.assert_called_once_with(
+        movement_directory=tmp_path / "movements",
+        reference_path=tmp_path / "reference.xlsx",
+        archive_directory=tmp_path / "archive",
+        output_directory=tmp_path / "reports",
+        task_board_path=tmp_path / "local-state" / "tasks.json",
+        as_of_date=date(2026, 12, 7),
+    )
+    output = capsys.readouterr().out
+    assert "Monthly close completed successfully." in output
+    assert "Competence closed: 2026-11" in output
+    assert "Tasks created: 2" in output
+    assert "Existing tasks skipped: 1" in output
+
+
+def test_close_month_cli_defaults_as_of_date_to_today(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    run = Mock(return_value=_monthly_close_result(tmp_path))
+    monkeypatch.setattr(cli, "run_monthly_close", run)
+
+    assert cli.main(_monthly_close_arguments(tmp_path)) == 0
+    assert run.call_args.kwargs["as_of_date"] is None
+
+
+def test_close_month_cli_reports_recovered_promotion(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run = Mock(return_value=_monthly_close_result(tmp_path, already_promoted=True))
+    monkeypatch.setattr(cli, "run_monthly_close", run)
+
+    assert cli.main(_monthly_close_arguments(tmp_path)) == 0
+    assert "Recovered an already-promoted monthly close." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ValueError("monthly close is not eligible"), OSError("cannot archive reference")],
+)
+def test_close_month_cli_reports_execution_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    error: Exception,
+) -> None:
+    run = Mock(side_effect=error)
+    monkeypatch.setattr(cli, "run_monthly_close", run)
+
+    assert cli.main(_monthly_close_arguments(tmp_path)) == 1
+    captured = capsys.readouterr()
+    assert f"Error: {error}" in captured.err
+    assert captured.out == ""
+
+
+def test_close_month_cli_rejects_invalid_as_of_date_before_execution(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run = Mock()
+    monkeypatch.setattr(cli, "run_monthly_close", run)
+    arguments = _monthly_close_arguments(tmp_path) + ["--as-of", "07/12/2026"]
+
+    with pytest.raises(SystemExit) as error:
+        cli.main(arguments)
+
+    assert error.value.code == 2
+    assert "Dates must use YYYY-MM-DD" in capsys.readouterr().err
+    run.assert_not_called()

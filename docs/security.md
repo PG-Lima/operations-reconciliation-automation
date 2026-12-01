@@ -12,9 +12,12 @@ A implementação atual:
 - Não envia planilhas para serviços remotos.
 - Não cria tarefas ou itens em quadros externos; a única criação disponível é a simulação local opcional.
 - Não armazena credenciais ou tokens para conectores remotos.
-- Não agenda execuções nem executa o fechamento mensal planejado.
+- Não instala nem executa um agendador automático do sistema operacional; o comando de fechamento mensal é manual.
+- Não autentica em serviços remotos nem promove arquivos para OneDrive, SharePoint ou Monday.com.
 
-Quando `--task-board` é utilizado, o JSON local contém os títulos das tarefas e metadados internos com nomes normalizados de empresas e competências. Esses dados podem ser sensíveis. Utilize apenas dados fictícios em demonstrações, armazene o arquivo em uma pasta com acesso adequado e não o envie ao Git. A pasta padrão `local-state/` é ignorada pelo `.gitignore`; caminhos alternativos precisam ser protegidos pelo usuário.
+Quando `--task-board` é utilizado, o JSON local contém os títulos das tarefas e metadados internos com nomes normalizados de empresas e competências. Esses dados podem ser sensíveis. Utilize apenas dados fictícios em demonstrações, armazene o arquivo em uma pasta com acesso adequado e não o envie ao Git. A pasta padrão `local-state/` e as pastas de arquivamento de exemplo são ignoradas pelo `.gitignore`; caminhos alternativos precisam ser protegidos pelo usuário.
+
+O subcomando `close-month` substitui o arquivo informado em `--reference` pela referência da próxima competência somente depois de gerar o relatório, processar tarefas, validar a planilha candidata e arquivar uma cópia da referência anterior. O diretório de arquivamento pode conter dados operacionais históricos. Restrinja suas permissões, mantenha backup adequado e não o publique no repositório.
 
 A descoberta de arquivos examina somente os arquivos diretamente contidos nos diretórios fornecidos. Ela não percorre subpastas. Arquivos ocultos, temporários do Excel, vazios e com extensões não suportadas são ignorados. Uma planilha candidata não vazia que falhe na validação interrompe a descoberta com erro explícito.
 
@@ -49,7 +52,7 @@ O fluxo de conciliação lê as planilhas de origem e gera o relatório em um de
 
 ## Proteção do relatório gerado
 
-O relatório pode conter informações derivadas das planilhas processadas. Escolha uma pasta de saída apropriada, com acesso restrito quando os dados assim exigirem.
+O relatório pode conter informações derivadas das planilhas processadas. A referência ativa e a cópia arquivada também podem conter nomes de empresas, quantidades e dias de liberação. Escolha pastas de saída e arquivamento apropriadas, com acesso restrito quando os dados assim exigirem.
 
 Não publique relatórios reais em commits, issues, pull requests, mensagens de CI ou capturas de tela. A aplicação não implementa criptografia do arquivo, controle de acesso, retenção, descarte seguro ou anonimização automática do relatório.
 

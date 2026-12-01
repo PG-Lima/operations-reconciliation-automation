@@ -35,13 +35,34 @@ A CLI valida o formato da competência e das datas antes de chamar `run_reconcil
 
 Os diretórios e arquivos de entrada precisam existir e atender aos [contratos Excel](learning-guide.md#entender-os-contratos-das-planilhas). A descoberta procura arquivos diretamente nas pastas informadas e não percorre subpastas.
 
+## Executar o fechamento mensal
+
+O comando fecha a competência anterior à data de execução. Ele só pode ser executado na primeira segunda-feira do mês seguinte ou depois dela. Sem `--as-of`, a aplicação usa a data local atual.
+
+```powershell
+operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json" --as-of 2026-12-07
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `--movement-dir` | Sim | Pasta local com as planilhas de movimentação. |
+| `--reference` | Sim | Arquivo Excel da referência ativa da competência que será fechada. |
+| `--archive-dir` | Sim | Pasta para arquivar a referência anterior. |
+| `--output-dir` | Sim | Pasta do relatório da competência fechada. |
+| `--task-board` | Sim | Arquivo JSON persistente para simular tarefas e permitir tentativas idempotentes. |
+| `--as-of` | Não | Data de execução em `YYYY-MM-DD`; quando omitida, usa a data atual. |
+
+O fechamento gera um relatório chamado `reconciliation_YYYY-MM.xlsx`. A referência ativa só é substituída depois que o relatório e as tarefas forem processados, a referência candidata for relida e validada e a versão anterior for arquivada. Uma repetição após falha reutiliza o arquivo arquivado e ignora tarefas já criadas.
+
+A execução é manual. O repositório não configura o Windows Task Scheduler nem outro agendador do sistema operacional. Consulte o [guia de fechamento mensal](monthly-close.md) para os pré-requisitos, a ordem completa e os limites de recuperação.
+
 ## Códigos de saída
 
-- `0`: conciliação concluída e relatório gerado.
-- `1`: falha durante a execução, como arquivo ausente, planilha inválida, parâmetros incompatíveis ou quadro JSON inválido. Como o relatório é gerado antes da simulação, ele pode já existir quando ocorrer uma falha no quadro.
+- `0`: comando concluído. Na conciliação, o relatório foi gerado; no fechamento, a referência seguinte foi promovida.
+- `1`: falha de execução, inclusive fonte ausente/inválida, data de fechamento ainda não elegível, quadro JSON inválido ou falha de arquivamento/promoção. O relatório pode já existir e tarefas podem já ter sido criadas se uma etapa posterior falhar.
 - `2`: argumentos ausentes ou inválidos, tratados pelo argparse.
 
-A CLI não cria dados de exemplo, não agenda execuções, não acessa serviços remotos, não cria tarefas em quadros externos e não modifica as planilhas de origem. O argumento `--task-board` habilita somente a simulação local.
+A CLI não cria dados de exemplo, não agenda execuções, não acessa serviços remotos, não cria tarefas em quadros externos e não modifica as planilhas de movimentação. O subcomando `close-month` atualiza somente o caminho de referência ativa que foi informado, depois de arquivar e validar as etapas anteriores.
 
 ## Verificação
 

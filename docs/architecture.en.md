@@ -21,7 +21,7 @@ The current workflow follows these steps:
 - **Domain (`domain/`):** immutable typed models representing reconciliation data and results.
 - **Services (`services/`):** normalization, movement consolidation, comparison rules, and selection of `Menor` companies for simulated tasks. These rules do not depend on Excel files or external services.
 - **Adapters (`adapters/`):** Excel workbook reading and validation, local file discovery, Excel report generation, and persistence for the simulated task board.
-- **Application (`application/`):** coordinates adapters and services to execute the complete local reconciliation workflow.
+- **Application (`application/`):** coordinates single reconciliations and monthly closing with controlled reference archiving and promotion.
 - **CLI (`cli.py`):** parses terminal arguments, validates date formats, and calls the application function without duplicating business rules.
 
 ## Excel input adapter
@@ -67,9 +67,9 @@ On completion, the function returns a `ReconciliationResult` containing the sele
 
 ## Command-line interface
 
-The `operations-reconciliation` entry point provides the `reconcile` subcommand. It accepts the movement and reference directories, a competence in `YYYY-MM` format, a cutoff date, an output path, and an optional evaluation date.
+The `operations-reconciliation` entry point provides the `reconcile` and `close-month` subcommands. The first calls `run_reconciliation()` for an explicitly supplied competence. The second calls `run_monthly_close()` to close the month before the execution date, using explicit paths for the active reference, archive directory, report directory, and local task-board JSON.
 
-The CLI validates input formats and delegates processing to `run_reconciliation()`. It does not implement discovery, workbook reading, comparison, or report generation itself. The process exit code is `0` on success, `1` for execution failures, and `2` for invalid arguments handled by argparse.
+The CLI validates date formats and delegates processing to application functions. It does not implement business rules or workbook reading and writing. The process exit code is `0` on success, `1` for execution failures, and `2` for invalid arguments handled by argparse. The CLI does not install an operating-system scheduler; the command must be run on or after the eligible date.
 
 ## Local task-board simulation
 
@@ -79,24 +79,30 @@ The `services/task_creation.py` service selects only rows classified as `Menor` 
 
 The Excel report is written before task-board simulation. Therefore, a failure while reading or updating the JSON file can end the run with an error even though the report has already been produced.
 
+## Monthly close and reference promotion
+
+The `application/monthly_close.py` function coordinates closing the month before the execution date. It requires the date to be on or after the first Monday of the following month. Movement selection reuses the discovery adapter, and the greatest actual release date in the competence defines the cutoff.
+
+The workflow reads the active reference, calculates the comparison, generates the report, builds the next reference from companies with released records, and writes a candidate in a temporary directory. The candidate is read back through the input adapter before any promotion. `Menor` companies are processed by the local board, the previous reference is archived byte-for-byte, and only then does the validated candidate replace the active path through `os.replace`.
+
+If execution is repeated after promotion, the application uses the archived workbook as its source reference, verifies that the active reference still matches the reconstructed result, and repeats idempotent steps without duplicating tasks. If a failure occurs before promotion, the active path retains the previous reference. The report may already exist and some tasks may have been created; board deduplication and archive validation make a retry possible.
+
+The workflow is intended for sequential local runs. It does not lock or coordinate concurrent monthly closes.
+
 ## Current implementation boundaries
 
-Execution is local and depends on the directories and dates supplied by the caller. The project does not authenticate with remote services, directly access Microsoft 365 or Monday.com environments, or create tasks on external boards.
+Execution is local and depends on paths supplied by the caller. The project does not authenticate with remote services, directly access Microsoft 365 or Monday.com environments, or create tasks on external boards. The local simulation does not replace a real integration.
 
-The application does not schedule runs, implement monthly closing, or promote or archive reference workbooks. The local task-board simulation is optional and does not replace a real integration.
+The application does not install or automatically run a scheduler. An operator must run `close-month` on the first Monday of the month or later.
 
 Source workbooks are read by the reconciliation workflow and should not be modified. The report is generated at a separate output path, and the application prevents that path from overwriting the selected input files.
 
-## Planned next steps
+## Remaining planned work
 
-The next planned extension is a monthly closing workflow with controlled reference archiving and promotion.
+Automatic operating-system scheduling and any real remote-service integration remain outside the scope of this milestone. Monthly closing is available as a manual local command.
 
-These features are planned and are not part of the currently implemented workflow.
+## Monthly-close guarantees and limitations
 
-## Planned monthly-close safeguards
+The application validates the candidate reference before promotion, keeps an archived copy of the previous version, and uses atomic replacement to update the active path. A retry can recover an already completed promotion or continue after an earlier failure without duplicating tasks.
 
-When monthly closing is implemented, it should be repeatable after partial failures. The current reference should remain available if data validation or task processing fails.
-
-The proposed design includes validating a temporary workbook before promoting the reference, preserving the previous version in history, and making task creation idempotent through a business key composed of the normalized company and competence.
-
-These are design guidelines for a future milestone, not guarantees provided by the current implementation.
+These guarantees apply to the sequential local workflow. There is no coordination between concurrent executions, no distributed transaction across the report, JSON board, and Excel file, and no backup outside the configured archive directory.

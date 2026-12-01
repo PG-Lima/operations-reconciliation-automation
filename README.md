@@ -31,7 +31,7 @@ This repository has two equally important goals:
 - Orchestrate a complete local reconciliation run from explicitly supplied folders, competence, and dates.
 - Run the reconciliation workflow through the installed `operations-reconciliation` command-line interface.
 - Optionally create title-only simulated tasks for companies classified as `Menor`, using a persistent local JSON board and a normalized company/competence deduplication key.
-- Keep monthly closing, reference archiving, and reference promotion as planned future milestones.
+- Close the previous competence on or after the first Monday of the new month, generate the monthly report, process simulated underpaid tasks, archive the previous reference, and promote a validated next reference.
 
 ## Requirements
 
@@ -70,6 +70,18 @@ The evaluation date and `--task-board` are optional. When omitted, the evaluatio
 
 See the [CLI guide](docs/cli.en.md) for argument details and exit codes.
 
+## Run a monthly close
+
+The command closes the month before the execution date. It is eligible from the first Monday of the new month onward; the optional `--as-of` argument is intended for deterministic tests and controlled recovery.
+
+```powershell
+operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json"
+```
+
+The active reference must represent the competence being closed. The command generates `reconciliation_YYYY-MM.xlsx`, archives the previous reference, and replaces the active reference only after the candidate workbook is validated. This is a manual command; automatic operating-system scheduling is not configured by the repository.
+
+See the [monthly close guide](docs/monthly-close.en.md) for the execution order, retry behavior, and path requirements.
+
 ## Run the checks
 
 ```bash
@@ -77,7 +89,7 @@ python -m pytest tests -v --cov=operations_reconciliation --cov-report=term-miss
 python -m ruff check src tests
 ```
 
-The current implementation includes the core domain rules, Excel input and report adapters, deterministic local workbook discovery, single-run reconciliation orchestration, and an installable command-line interface. The local task-board simulator is implemented; monthly close remains planned.
+The current implementation includes the core domain rules, Excel input and report adapters, deterministic local workbook discovery, single-run reconciliation, an installable CLI, a persistent local task-board simulator, and a manual monthly-close workflow with archive and validated reference promotion. Automatic scheduling and remote service integration remain out of scope.
 
 ## Documentation
 
@@ -87,6 +99,7 @@ The documentation is available in Portuguese and English:
 |---|---|---|
 | Architecture | [Arquitetura](docs/architecture.md) | [Architecture](docs/architecture.en.md) |
 | CLI | [Interface de linha de comando](docs/cli.md) | [Command-line interface](docs/cli.en.md) |
+| Monthly close | [Fechamento mensal](docs/monthly-close.md) | [Monthly close](docs/monthly-close.en.md) |
 | Business rules | [Regras de negócio](docs/business-rules.md) | [Business rules](docs/business-rules.en.md) |
 | Learning guide | [Guia de aprendizagem](docs/learning-guide.md) | [Learning guide](docs/learning-guide.en.md) |
 | Security | [Segurança e limites dos dados](docs/security.md) | [Security and data boundaries](docs/security.en.md) |
@@ -96,15 +109,19 @@ The documentation is available in Portuguese and English:
 
 ```text
 src/operations_reconciliation/
-├── adapters/     # Excel input, output, discovery, and local task-board adapters
-├── application/  # Reconciliation workflow orchestration
-├── cli.py        # Command-line interface
-├── domain/       # Typed domain models
-└── services/     # Normalization, consolidation, comparison, task creation
+├── adapters/        # Excel input/output, discovery, reference writer, local task board
+├── application/
+│   ├── monthly_close.py
+│   └── reconciliation.py
+├── cli.py            # Command-line interface
+├── domain/           # Typed domain models
+└── services/         # Normalization, consolidation, comparison, task/reference generation
 
-tests/unit/       # Fast tests for rules and file validation
-tests/integration/ # Excel-to-domain workflow tests
-docs/             # Bilingual architecture, rules, learning, security, and QA guides
+tests/
+├── unit/
+└── integration/
+
+docs/                 # Bilingual project documentation
 ```
 
 ## Excel input contracts
@@ -149,7 +166,7 @@ Este repositório tem dois objetivos igualmente importantes:
 - Orquestrar uma execução local completa a partir das pastas, competência e datas informadas, gerando o relatório Excel.
 - Executar o fluxo pelo comando de linha de comando `operations-reconciliation` instalado no ambiente Python.
 - Criar opcionalmente tarefas simuladas, contendo apenas o título, para empresas classificadas como `Menor`, usando um quadro JSON local persistente e uma chave de deduplicação por empresa normalizada/competência.
-- Manter o fechamento mensal, o arquivamento e a promoção da referência como etapas futuras.
+- Fechar a competência anterior na primeira segunda-feira do novo mês ou depois dela, gerar o relatório, processar tarefas simuladas, arquivar a referência anterior e promover uma nova referência validada.
 
 ## Requisitos
 
@@ -188,6 +205,18 @@ A data de avaliação e `--task-board` são opcionais. Quando omitida, a data de
 
 Consulte o [guia da CLI](docs/cli.md) para detalhes dos argumentos e códigos de saída.
 
+## Executar o fechamento mensal
+
+O comando fecha o mês anterior à data de execução. Ele fica elegível a partir da primeira segunda-feira do novo mês; o argumento opcional `--as-of` é destinado a testes determinísticos e recuperação controlada.
+
+```powershell
+operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json"
+```
+
+A referência ativa deve corresponder à competência que será fechada. O comando gera `reconciliation_YYYY-MM.xlsx`, arquiva a referência anterior e substitui a referência ativa somente após validar a planilha candidata. A execução é manual; o repositório não configura agendamento automático do sistema operacional.
+
+Consulte o [guia de fechamento mensal](docs/monthly-close.md) para conhecer a ordem de execução, as tentativas seguras e os caminhos necessários.
+
 ## Executar as verificações
 
 ```bash
@@ -195,7 +224,7 @@ python -m pytest tests -v --cov=operations_reconciliation --cov-report=term-miss
 python -m ruff check src tests
 ```
 
-A implementação atual inclui as regras centrais do domínio, os adaptadores Excel, a descoberta determinística de planilhas locais, a orquestração de uma execução completa de conciliação e uma interface de linha de comando instalável. A simulação local do quadro está implementada; o fechamento mensal permanece planejado.
+A implementação atual inclui as regras centrais do domínio, os adaptadores Excel, a descoberta determinística de planilhas locais, a conciliação individual, uma CLI instalável, o quadro de tarefas JSON persistente e o fechamento mensal manual com arquivamento e promoção de referência validada. O agendamento automático e integrações remotas permanecem fora do escopo.
 
 ## Documentação
 
@@ -205,6 +234,7 @@ A documentação está disponível em português e inglês:
 |---|---|---|
 | Arquitetura | [Arquitetura](docs/architecture.md) | [Architecture](docs/architecture.en.md) |
 | CLI | [Interface de linha de comando](docs/cli.md) | [Command-line interface](docs/cli.en.md) |
+| Fechamento mensal | [Fechamento mensal](docs/monthly-close.md) | [Monthly close](docs/monthly-close.en.md) |
 | Regras de negócio | [Regras de negócio](docs/business-rules.md) | [Business rules](docs/business-rules.en.md) |
 | Aprendizagem | [Guia de aprendizagem](docs/learning-guide.md) | [Learning guide](docs/learning-guide.en.md) |
 | Segurança | [Segurança e limites dos dados](docs/security.md) | [Security and data boundaries](docs/security.en.md) |
@@ -214,17 +244,19 @@ A documentação está disponível em português e inglês:
 
 ```text
 src/operations_reconciliation/
-├── adapters/     # Entrada, saída, descoberta Excel e quadro local simulado
-├── application/  # Orquestração do fluxo de conciliação
-├── cli.py        # Interface de linha de comando
-├── domain/       # Modelos tipados do domínio
-└── services/     # Normalização, consolidação, comparação e criação de tarefas
+├── adapters/        # Entrada/saída Excel, descoberta, escrita da referência e quadro local
+├── application/
+│   ├── monthly_close.py
+│   └── reconciliation.py
+├── cli.py            # Interface de linha de comando
+├── domain/           # Modelos tipados do domínio
+└── services/         # Normalização, consolidação, comparação e geração de referência
 
 tests/
-├── unit/         # Testes isolados de regras e adaptadores
-└── integration/  # Testes do fluxo completo com planilhas Excel
+├── unit/
+└── integration/
 
-docs/             # Guias bilíngues de arquitetura, regras, aprendizagem, segurança e qualidade
+docs/                 # Documentação bilíngue do projeto
 ```
 
 ## Contratos de entrada Excel

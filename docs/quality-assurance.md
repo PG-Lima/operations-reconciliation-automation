@@ -5,7 +5,7 @@ Este documento descreve como a qualidade é verificada localmente e na integraç
 ## Objetivos
 
 - Verificar as regras de domínio e os contratos das planilhas.
-- Detectar regressões na leitura, descoberta, consolidação, comparação e geração de relatórios.
+- Detectar regressões na leitura, descoberta, consolidação, comparação, geração de relatórios e fechamento mensal.
 - Validar o fluxo de conciliação ponta a ponta com arquivos Excel sintéticos.
 - Exigir cobertura de statements e branches conforme a configuração do projeto.
 - Aplicar regras de análise estática com Ruff.
@@ -14,10 +14,10 @@ Este documento descreve como a qualidade é verificada localmente e na integraç
 
 Os testes estão separados em duas camadas:
 
-- **Unitários — tests/unit/:** verificam regras e componentes isolados, incluindo normalização, consolidação, comparação, leitura Excel, descoberta, geração de relatórios, orquestração da aplicação, simulador local do quadro e parsing/execução da CLI.
+- **Unitários — tests/unit/:** verificam regras e componentes isolados, incluindo normalização, consolidação, comparação, leitura Excel, descoberta, geração de relatórios, geração de referência mensal, escrita de referência Excel, orquestração da aplicação, fechamento mensal, simulador local do quadro e parsing/execução da CLI.
 - **Integração — tests/integration/:** verificam fluxos que conectam componentes reais. Incluem a passagem de Excel para comparação e o fluxo completo de arquivos de entrada até o relatório final.
 
-Os testes do quadro local verificam persistência JSON, validação do estado, gravação atômica e deduplicação. Os testes da CLI verificam parsing de datas, argumentos obrigatórios, execução da aplicação e mensagens de erro. O teste test_application_workflow_integration.py cria planilhas sintéticas, executa o fluxo real e verifica classificações, totais, as sete abas, a criação de uma tarefa para `Menor`, a deduplicação em uma segunda execução e a preservação das planilhas de origem.
+Os testes do quadro local verificam persistência JSON, validação do estado, gravação atômica e deduplicação. Os testes de fechamento verificam elegibilidade, corte por data real, construção e gravação da nova referência, arquivamento, promoção, falhas parciais e repetição após a promoção. O teste test_monthly_close_integration.py executa o fechamento com planilhas sintéticas e verifica a referência ativa, a cópia arquivada e a ausência de tarefas duplicadas em uma segunda execução. Os testes da CLI cobrem os subcomandos reconcile e close-month.
 
 ## Executar localmente
 
@@ -45,10 +45,16 @@ Execute apenas os testes de integração:
 python -m pytest tests/integration -v
 ```
 
-Execute o teste ponta a ponta da aplicação:
+Execute o teste ponta a ponta da conciliação:
 
 ```bash
 python -m pytest tests/integration/test_application_workflow_integration.py -v
+```
+
+Execute o teste ponta a ponta do fechamento mensal:
+
+```bash
+python -m pytest tests/integration/test_monthly_close_integration.py -v
 ```
 
 Execute Ruff:

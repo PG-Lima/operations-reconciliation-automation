@@ -69,19 +69,22 @@ This orchestration is local. Simulated task creation runs only when a `--task-bo
 5. The `Novas empresas` worksheet lists movements from companies absent from the reference; these companies are not compared against an expected quantity.
 6. Report generation does not modify input workbooks or access external services.
 
-## Monthly close — planned workflow
+## Monthly close — implemented workflow
 
-The rules below describe a future extension and are not part of the currently implemented workflow.
+The close-month subcommand locally closes the competence immediately before the execution date. It becomes eligible on the first Monday of the new month and remains eligible on any later date, allowing recovery when the expected run did not occur. The CLI runs the command manually; the repository does not install or schedule an operating-system task.
 
-1. The prior month will be closed on the first Monday of the new month, or on the first run after that date if the scheduled machine was unavailable.
-2. The closing workbook will be selected using the greatest valid Release Date inside the competence; file modification time will be only a tie-breaker.
-3. The greatest actual release date will define the cutoff. A movement on the last calendar day will not be required.
-4. The competence will be evaluated on the first day of the following month so the final scheduled day has elapsed.
-5. The final report will be generated and `Menor` items will be processed before promoting the new monthly reference.
-6. The new reference will contain companies with at least one released movement in the closed month. Companies with no movement will be removed; newly observed companies will be added.
-7. If a closing source cannot be selected or validated, the current reference will be preserved and the next month's comparison will stop.
+1. The closed competence is the month immediately before the execution date. The first Monday of the following month is the earliest eligible date.
+2. The movement workbook is selected by the existing discovery rules: latest Release Date within the competence, with file modification time used only as a tie-breaker.
+3. The cutoff date is the greatest actual Release Date found in the competence. A movement on the final calendar day is not required.
+4. The execution date is used as the evaluation date. Since execution is eligible only from the first Monday of the following month, the scheduled days of the closed competence have elapsed.
+5. The Excel report is generated and `Menor` companies are processed by the local JSON task board before reference promotion.
+6. The next reference contains only companies with at least one `LIBERADO` record in the closed month. Expected quantity becomes the actual released total; scheduled days become the unique observed release days. Companies without movement are removed and newly observed companies are included.
+7. The active reference file must match the competence being closed. On a retry after promotion, the previous version is read from its archive and the active reference is checked against the reconstructed result.
+8. The candidate reference is written to a temporary workbook and read back through the input adapter. The process archives a byte-for-byte copy of the previous reference and only then atomically replaces the active path with the validated candidate.
+9. If source selection, reading, comparison, report generation, task creation, candidate validation, or archiving fails, the active reference is not promoted. The local task board and archive use idempotent rules so a retry does not duplicate tasks or overwrite a different archived file.
+10. The process is intended for sequential local runs. It does not coordinate concurrent monthly closes or schedule the command automatically.
 
-## Local task-board simulation
+# Local task-board simulation
 
 1. The simulator is optional and runs only when the caller supplies a JSON path through the `--task-board` argument or the application's `task_board_path` parameter.
 2. Only companies classified as `Menor` create tasks. `Aguardando`, `Igual`, `Maior`, `Não pagou`, and `Sem referência` do not create tasks.

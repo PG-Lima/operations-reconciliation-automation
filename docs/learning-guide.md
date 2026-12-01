@@ -91,6 +91,22 @@ Para habilitar a simulação, acrescente `--task-board "local-state/task-board.j
 
 O arquivo JSON guarda o estado local do simulador. A pasta padrão `local-state/` está no `.gitignore`, mas caminhos alternativos não são ignorados automaticamente. Use dados sintéticos e não publique o arquivo. A simulação não se conecta ao Monday.com nem cria itens remotos.
 
+## Executar o fechamento mensal
+
+O comando fecha o mês anterior à data de execução. Ele fica elegível na primeira segunda-feira do mês seguinte ou depois dela. Exemplo: com data de execução 7 de dezembro de 2026, a competência fechada é novembro de 2026.
+
+Prepare uma planilha de movimentações para a competência fechada e mantenha o arquivo de referência ativa no mês que será fechado. Execute:
+
+```powershell
+operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json" --as-of 2026-12-07
+```
+
+O argumento `--as-of` é opcional e serve para testes determinísticos; sem ele, a data local atual é utilizada. A pasta de movimentações deve conter uma planilha válida da competência. A referência ativa deve ter o cabeçalho mensal daquela competência. O arquivo JSON do quadro é obrigatório para que as tarefas simuladas sejam processadas de forma idempotente.
+
+O fechamento gera um relatório, constrói e valida a referência seguinte, arquiva a referência anterior e só então substitui o arquivo ativo. Repetir o comando após uma falha é permitido: tarefas existentes não são duplicadas e o arquivo arquivado é comparado com a origem antes de ser reutilizado.
+
+O comando é manual. Para executá-lo automaticamente na primeira segunda-feira, ainda é necessário configurar um agendador no próprio ambiente Windows ou outro sistema operacional. Consulte [Fechamento mensal](monthly-close.md) para a ordem completa e os limites.
+
 ## Entender os contratos das planilhas
 
 ### Planilha de movimentações
@@ -196,6 +212,6 @@ Não reutilize dados reais de empregadores ou clientes nos exemplos, testes ou c
 
 ## Limites atuais
 
-O fluxo documentado é local. Não há agendamento, integração com Monday.com, criação de tarefas em quadros externos, fechamento mensal automático ou promoção de referência implementados nesta etapa. A simulação local é opcional e já está disponível; o fechamento mensal e a promoção de referência permanecem planejados.
+O fluxo documentado é local. O fechamento mensal está disponível pelo comando manual close-month, com arquivamento e promoção de referência validada. O repositório não configura agendamento automático, integração com Monday.com ou criação de tarefas em quadros externos.
 
 A CLI executa o fluxo com planilhas fornecidas pelo usuário; o teste de integração continua sendo a demonstração autossuficiente que cria os próprios arquivos sintéticos.
