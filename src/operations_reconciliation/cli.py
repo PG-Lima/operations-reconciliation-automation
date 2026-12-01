@@ -1,4 +1,4 @@
-"""Command-line interface for local reconciliation runs."""
+"""Command-line interface for local reconciliation and monthly close runs."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
+from operations_reconciliation.application.monthly_close import run_monthly_close
 from operations_reconciliation.application.reconciliation import run_reconciliation
 
 
@@ -37,9 +38,10 @@ def _parse_date(value: str) -> date:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="operations-reconciliation",
-        description="Run a local operational reconciliation and generate an Excel report.",
+        description="Run local operational reconciliation and monthly close workflows.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
+
     reconcile = subparsers.add_parser(
         "reconcile",
         help="Reconcile movement and reference workbooks for one competence.",
@@ -88,36 +90,98 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="Optional JSON file for persistent local simulation of underpaid tasks.",
     )
+
+    close = subparsers.add_parser(
+        "close-month",
+        help="Close the previous month and promote the next monthly reference.",
+    )
+    close.add_argument(
+        "--movement-dir",
+        type=Path,
+        required=True,
+        help="Directory containing monthly movement workbooks.",
+    )
+    close.add_argument(
+        "--reference",
+        type=Path,
+        required=True,
+        help="Path to the active monthly reference workbook (.xlsx).",
+    )
+    close.add_argument(
+        "--archive-dir",
+        type=Path,
+        required=True,
+        help="Directory where the closed reference will be archived.",
+    )
+    close.add_argument(
+        "--output-dir",
+        type=Path,
+        required=True,
+        help="Directory where the closed-month Excel report will be written.",
+    )
+    close.add_argument(
+        "--task-board",
+        type=Path,
+        required=True,
+        help="JSON path for persistent task simulation and retry-safe task creation.",
+    )
+    close.add_argument(
+        "--as-of",
+        type=_parse_date,
+        metavar="YYYY-MM-DD",
+        help="Execution date override for deterministic runs (defaults to today).",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the CLI and return a process exit code."""
+    """Run the selected CLI command and return a process exit code."""
     parser = _build_parser()
     args = parser.parse_args(argv)
 
     try:
-        result = run_reconciliation(
+        if args.command == "reconcile":
+            result = run_reconciliation(
+                movement_directory=args.movement_dir,
+                reference_directory=args.reference_dir,
+                competence=args.competence,
+                cutoff_date=args.cutoff_date,
+                output_path=args.output,
+                evaluation_date=args.evaluation_date,
+                task_board_path=args.task_board,
+            )
+            print("Reconciliation completed successfully.")
+            print(f"Movement workbook: {result.movement_workbook}")
+            print(f"Reference workbook: {result.reference_workbook}")
+            print(f"Report: {result.output_workbook}")
+            if result.task_board_result is not None:
+                task_result = result.task_board_result
+                print("Local task-board simulation:")
+                print(f"Eligible companies: {task_result.eligible_companies}")
+                print(f"Created tasks: {task_result.created_tasks}")
+                print(f"Skipped existing tasks: {task_result.skipped_existing}")
+            return 0
+
+        result = run_monthly_close(
             movement_directory=args.movement_dir,
-            reference_directory=args.reference_dir,
-            competence=args.competence,
-            cutoff_date=args.cutoff_date,
-            output_path=args.output,
-            evaluation_date=args.evaluation_date,
+            reference_path=args.reference,
+            archive_directory=args.archive_dir,
+            output_directory=args.output_dir,
             task_board_path=args.task_board,
+            as_of_date=args.as_of,
         )
     except (OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
-    print("Reconciliation completed successfully.")
-    print(f"Movement workbook: {result.movement_workbook}")
-    print(f"Reference workbook: {result.reference_workbook}")
-    print(f"Report: {result.output_workbook}")
-    if result.task_board_result is not None:
-        task_result = result.task_board_result
-        print("Local task-board simulation:")
-        print(f"Eligible companies: {task_result.eligible_companies}")
-        print(f"Created tasks: {task_result.created_tasks}")
-        print(f"Skipped existing tasks: {task_result.skipped_existing}")
+    print("Monthly close completed successfully.")
+    print(f"Competence closed: {result.competence:%Y-%m}")
+    print(f"Cutoff date: {result.cutoff_date:%Y-%m-%d}")
+    print(f"Archived reference: {result.archived_reference_workbook}")
+    print(f"Active next reference: {result.active_reference_workbook}")
+    print(f"Report: {result.report_workbook}")
+    print(f"Tasks created: {result.task_board_result.created_tasks}")
+    print(f"Existing tasks skipped: {result.task_board_result.skipped_existing}")
+    if result.reference_was_already_promoted:
+        print("Recovered an already-promoted monthly close.")
     return 0
