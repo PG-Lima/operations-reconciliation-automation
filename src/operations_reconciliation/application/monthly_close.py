@@ -1,0 +1,257 @@
+"""Coordinate a safe, repeatable monthly close and reference promotion."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+from dataclasses import dataclass
+from datetime import date, timedelta
+from math import isclose
+from pathlib import Path
+from shutil import copyfileobj
+
+from operations_reconciliation.adapters.excel_reader import (
+    read_movement_workbook,
+    read_reference_workbook,
+)
+from operations_reconciliation.adapters.excel_report import write_comparison_report
+from operations_reconciliation.adapters.file_discovery import discover_movement_workbook
+from operations_reconciliation.adapters.local_task_board import LocalTaskBoard
+from operations_reconciliation.adapters.reference_writer import write_reference_workbook
+from operations_reconciliation.domain.models import ComparisonReport, ReferenceWorkbook
+from operations_reconciliation.services.comparison import compare_companies
+from operations_reconciliation.services.consolidation import consolidate_releases
+from operations_reconciliation.services.reference_generation import build_next_reference
+from operations_reconciliation.services.task_creation import (
+    TaskBoardSimulationResult,
+    create_underpaid_tasks,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class MonthlyCloseResult:
+    """Files and business results produced by one monthly close."""
+
+    competence: date
+    next_competence: date
+    cutoff_date: date
+    movement_workbook: Path
+    source_reference_workbook: Path
+    archived_reference_workbook: Path
+    active_reference_workbook: Path
+    report_workbook: Path
+    comparison: ComparisonReport
+    next_reference: ReferenceWorkbook
+    task_board_result: TaskBoardSimulationResult
+    reference_was_already_promoted: bool
+
+
+def first_monday(year: int, month: int) -> date:
+    """Return the first Monday of a calendar month."""
+    first_day = date(year, month, 1)
+    return first_day + timedelta(days=(-first_day.weekday()) % 7)
+
+
+def previous_competence(value: date) -> date:
+    """Return the first day of the month immediately before value's month."""
+    first_of_month = date(value.year, value.month, 1)
+    previous_month_day = first_of_month - timedelta(days=1)
+    return date(previous_month_day.year, previous_month_day.month, 1)
+
+
+def _archive_path(reference_path: Path, competence: date, archive_directory: Path) -> Path:
+    return archive_directory / (
+        f"{reference_path.stem}_{competence:%Y-%m}_archived{reference_path.suffix}"
+    )
+
+
+def _same_reference(left: ReferenceWorkbook, right: ReferenceWorkbook) -> bool:
+    if left.competence != right.competence or len(left.companies) != len(right.companies):
+        return False
+
+    left_companies = {item.company: item for item in left.companies}
+    right_companies = {item.company: item for item in right.companies}
+    if left_companies.keys() != right_companies.keys():
+        return False
+
+    for name, expected in left_companies.items():
+        actual = right_companies[name]
+        if expected.expected_quantity is None or actual.expected_quantity is None:
+            return False
+        if not isclose(expected.expected_quantity, actual.expected_quantity, abs_tol=1e-9):
+            return False
+        if expected.scheduled_days != actual.scheduled_days:
+            return False
+    return True
+
+
+def _ensure_archive(source: Path, destination: Path) -> Path:
+    """Create an immutable archive copy, allowing an identical retry."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists():
+        if not destination.is_file() or destination.read_bytes() != source.read_bytes():
+            raise FileExistsError(
+                f"Archive already exists with different contents: {destination}"
+            )
+        return destination
+
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=destination.parent,
+            prefix=f".{destination.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            with source.open("rb") as source_stream:
+                copyfileobj(source_stream, temporary)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+
+        os.replace(temporary_path, destination)
+    except OSError:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        raise
+
+    return destination
+
+
+def _validate_candidate(
+    candidate_path: Path,
+    expected: ReferenceWorkbook,
+) -> ReferenceWorkbook:
+    candidate = read_reference_workbook(candidate_path)
+    if not _same_reference(candidate, expected):
+        raise ValueError("Generated next reference does not match the validated closing result.")
+    return candidate
+
+
+def run_monthly_close(
+    movement_directory: Path,
+    reference_path: Path,
+    archive_directory: Path,
+    output_directory: Path,
+    task_board_path: Path,
+    *,
+    as_of_date: date | None = None,
+) -> MonthlyCloseResult:
+    """Close the previous month and promote a validated next reference.
+
+    The close becomes eligible on the first Monday of the new month. A later execution
+    date is accepted, so an unavailable scheduled run can be recovered on the next run.
+    The active reference is replaced only after the report, task simulation, candidate
+    workbook validation, and archive copy have succeeded.
+    """
+    execution_date = date.today() if as_of_date is None else as_of_date
+    competence = previous_competence(execution_date)
+    next_competence = date(execution_date.year, execution_date.month, 1)
+    eligible_date = first_monday(execution_date.year, execution_date.month)
+    if execution_date < eligible_date:
+        raise ValueError(
+            f"Monthly close for {competence:%Y-%m} is available from {eligible_date:%Y-%m-%d}."
+        )
+
+    movement_root = Path(movement_directory)
+    active_reference = Path(reference_path)
+    archive_root = Path(archive_directory)
+    output_root = Path(output_directory)
+    task_board = Path(task_board_path)
+
+    if not active_reference.exists() or not active_reference.is_file():
+        raise FileNotFoundError(f"Active reference workbook does not exist: {active_reference}")
+    if active_reference.suffix.casefold() not in {".xlsx", ".xlsm"}:
+        raise ValueError("Active reference workbook must use .xlsx or .xlsm.")
+    if task_board.suffix.casefold() != ".json":
+        raise ValueError("Task-board storage path must use the .json extension.")
+
+    archived_reference = _archive_path(active_reference, competence, archive_root)
+    if archived_reference.resolve() == active_reference.resolve():
+        raise ValueError("Archive path must differ from the active reference path.")
+
+    active_reference_data = read_reference_workbook(active_reference)
+    already_promoted = active_reference_data.competence == next_competence
+
+    if active_reference_data.competence == competence:
+        source_reference_path = active_reference
+    elif already_promoted:
+        if not archived_reference.is_file():
+            raise FileNotFoundError(
+                "Active reference is already promoted, but its monthly archive is missing."
+            )
+        source_reference_path = archived_reference
+    else:
+        raise ValueError(
+            f"Active reference competence must be {competence:%Y-%m} "
+            f"or {next_competence:%Y-%m}; found {active_reference_data.competence!r}."
+        )
+
+    source_reference = read_reference_workbook(source_reference_path)
+    if source_reference.competence != competence:
+        raise ValueError("Archived reference does not match the competence being closed.")
+
+    movement_workbook = discover_movement_workbook(movement_root, competence)
+    movement_records = read_movement_workbook(movement_workbook)
+    month_records = tuple(
+        record
+        for record in movement_records
+        if record.release_date.year == competence.year
+        and record.release_date.month == competence.month
+    )
+    if not month_records:
+        raise FileNotFoundError(f"No released movements were found for {competence:%Y-%m}.")
+
+    cutoff_date = max(record.release_date for record in month_records)
+    movements = consolidate_releases(month_records, cutoff_date)
+    comparison = compare_companies(
+        source_reference.companies,
+        movements,
+        cutoff_date,
+        execution_date,
+    )
+
+    report_path = output_root / f"reconciliation_{competence:%Y-%m}.xlsx"
+    protected_paths = {
+        movement_workbook.resolve(),
+        source_reference_path.resolve(),
+        active_reference.resolve(),
+        archived_reference.resolve(),
+        task_board.resolve(),
+    }
+    if report_path.resolve() in protected_paths:
+        raise ValueError("Monthly report path must not overwrite an input, reference, archive, or task board.")
+
+    report_workbook = write_comparison_report(comparison, report_path)
+    next_reference = build_next_reference(comparison, next_competence)
+
+    active_reference.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix=".monthly-close-",
+        dir=active_reference.parent,
+    ) as temporary_directory:
+        candidate_path = Path(temporary_directory) / "next-reference.xlsx"
+        write_reference_workbook(next_reference, candidate_path)
+        validated_candidate = _validate_candidate(candidate_path, next_reference)
+
+        board = LocalTaskBoard(task_board)
+        task_result = create_underpaid_tasks(comparison, competence, board)
+
+        _ensure_archive(source_reference_path, archived_reference)
+        os.replace(candidate_path, active_reference)
+
+    return MonthlyCloseResult(
+        competence=competence,
+        next_competence=next_competence,
+        cutoff_date=cutoff_date,
+        movement_workbook=movement_workbook,
+        source_reference_workbook=source_reference_path,
+        archived_reference_workbook=archived_reference,
+        active_reference_workbook=active_reference,
+        report_workbook=report_workbook,
+        comparison=comparison,
+        next_reference=validated_candidate,
+        task_board_result=task_result,
+        reference_was_already_promoted=already_promoted,
+    )
