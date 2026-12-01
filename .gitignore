@@ -23,6 +23,9 @@ data/history/*
 reports/
 logs/
 control/
+archive/
+reference-archive/
+data/reference-archive/
 local-state/
 *.sqlite3
 *.db
