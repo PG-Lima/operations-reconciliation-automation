@@ -83,3 +83,17 @@ def test_cleans_candidate_when_atomic_replace_fails(
     replace.assert_called_once()
     assert not destination.exists()
     assert tuple(tmp_path.iterdir()) == ()
+
+
+def test_cleans_up_when_writer_cannot_create_temporary_file(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    create_temporary = Mock(side_effect=OSError("temporary file unavailable"))
+    monkeypatch.setattr(reference_writer.tempfile, "NamedTemporaryFile", create_temporary)
+
+    with pytest.raises(OSError, match="temporary file unavailable"):
+        reference_writer.write_reference_workbook(_reference(), tmp_path / "reference.xlsx")
+
+    create_temporary.assert_called_once()
+    assert tuple(tmp_path.iterdir()) == ()
