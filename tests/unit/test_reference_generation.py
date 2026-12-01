@@ -8,7 +8,10 @@ from operations_reconciliation.domain.models import (
     CompanyMovement,
     ComparisonReport,
 )
-from operations_reconciliation.services.reference_generation import build_next_reference
+from operations_reconciliation.services.reference_generation import (
+    _reference_company,
+    build_next_reference,
+)
 
 
 def _comparison(
@@ -129,7 +132,5 @@ def test_rejects_duplicate_companies_after_normalization() -> None:
 
 
 def test_reference_company_rejects_zero_release_records() -> None:
-    from operations_reconciliation.services.reference_generation import _reference_company
-
     with pytest.raises(ValueError, match="at least one released record"):
         _reference_company("ACME", 0.0, (), 0)
