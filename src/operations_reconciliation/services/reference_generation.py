@@ -60,6 +60,8 @@ def build_next_reference(
         *report.unreferenced_companies,
     )
     for source in sources:
+        if source.released_records == 0:
+            continue
         company = _reference_company(
             company=source.company,
             quantity_released=source.quantity_released,
