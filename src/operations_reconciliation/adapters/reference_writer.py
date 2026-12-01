@@ -83,7 +83,6 @@ def write_reference_workbook(reference: ReferenceWorkbook, output_path: Path) ->
     )
 
     destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path: Path | None = None
     workbook = Workbook()
     worksheet = workbook.active
     worksheet.title = "Referencia_Principal"
@@ -117,22 +116,14 @@ def write_reference_workbook(reference: ReferenceWorkbook, output_path: Path) ->
         cell.number_format = '#,##0.00'
 
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=destination.parent,
+        with tempfile.TemporaryDirectory(
             prefix=f".{destination.stem}.",
-            suffix=".tmp.xlsx",
-            delete=False,
-        ) as temporary:
-            temporary_path = Path(temporary.name)
-
-        workbook.save(temporary_path)
-        os.replace(temporary_path, destination)
-    except OSError:
-        raise
+            dir=destination.parent,
+        ) as temporary_directory:
+            temporary_path = Path(temporary_directory) / destination.name
+            workbook.save(temporary_path)
+            os.replace(temporary_path, destination)
     finally:
         workbook.close()
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
 
     return destination
