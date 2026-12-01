@@ -1,0 +1,329 @@
+from datetime import date
+import os
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+from openpyxl import Workbook
+
+from operations_reconciliation.adapters import reference_writer
+from operations_reconciliation.adapters.excel_reader import read_reference_workbook
+from operations_reconciliation.application import monthly_close
+from operations_reconciliation.domain.models import ReferenceCompany, ReferenceWorkbook
+
+
+def _write_movement(path: Path) -> None:
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.append(["Contrato", "Data da Liberação", "Situação do Arquivo", "Quantidade"])
+    worksheet.append(["ACME Ltda.", date(2026, 11, 10), "LIBERADO", 5])
+    worksheet.append(["Beta Ltda.", date(2026, 11, 8), "PENDENTE", 100])
+    workbook.save(path)
+    workbook.close()
+
+
+def _write_reference(path: Path, competence: date = date(2026, 11, 1)) -> None:
+    reference = ReferenceWorkbook(
+        companies=(
+            ReferenceCompany("ACME Ltda.", 10.0, "08"),
+            ReferenceCompany("Beta Ltda.", 20.0, "08"),
+        ),
+        competence=competence,
+    )
+    reference_writer.write_reference_workbook(reference, path)
+
+
+def _inputs(tmp_path: Path, *, output_directory: Path | None = None):
+    movement_directory = tmp_path / "movements"
+    movement_directory.mkdir(exist_ok=True)
+    movement_file = movement_directory / "Movements.xlsx"
+    _write_movement(movement_file)
+
+    reference_path = tmp_path / "references" / "active-reference.xlsx"
+    reference_path.parent.mkdir(exist_ok=True)
+    _write_reference(reference_path)
+    archive_directory = tmp_path / "archive"
+    reports = tmp_path / "reports" if output_directory is None else output_directory
+    task_board = tmp_path / "local-state" / "tasks.json"
+    return movement_directory, movement_file, reference_path, archive_directory, reports, task_board
+
+
+def _run(paths, **kwargs):
+    movement_directory, _, reference_path, archive_directory, reports, task_board = paths
+    return monthly_close.run_monthly_close(
+        movement_directory,
+        reference_path,
+        archive_directory,
+        reports,
+        task_board,
+        as_of_date=date(2026, 12, 7),
+        **kwargs,
+    )
+
+
+def test_first_monday_and_previous_competence_helpers() -> None:
+    assert monthly_close.first_monday(2026, 12) == date(2026, 12, 7)
+    assert monthly_close.first_monday(2026, 11) == date(2026, 11, 2)
+    assert monthly_close.previous_competence(date(2026, 1, 1)) == date(2025, 12, 1)
+    assert monthly_close.previous_competence(date(2026, 12, 31)) == date(2026, 11, 1)
+
+
+def test_rejects_missing_active_reference(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="does not exist"):
+        monthly_close.run_monthly_close(
+            tmp_path / "movements",
+            tmp_path / "missing.xlsx",
+            tmp_path / "archive",
+            tmp_path / "reports",
+            tmp_path / "tasks.json",
+            as_of_date=date(2026, 12, 7),
+        )
+
+
+def test_rejects_active_reference_directory(tmp_path: Path) -> None:
+    active_reference = tmp_path / "reference.xlsx"
+    active_reference.mkdir()
+
+    with pytest.raises(FileNotFoundError, match="does not exist"):
+        monthly_close.run_monthly_close(
+            tmp_path / "movements",
+            active_reference,
+            tmp_path / "archive",
+            tmp_path / "reports",
+            tmp_path / "tasks.json",
+            as_of_date=date(2026, 12, 7),
+        )
+
+
+def test_rejects_unsupported_active_reference_extension(tmp_path: Path) -> None:
+    active_reference = tmp_path / "reference.xls"
+    active_reference.write_bytes(b"not used")
+
+    with pytest.raises(ValueError, match="must use .xlsx"):
+        monthly_close.run_monthly_close(
+            tmp_path / "movements",
+            active_reference,
+            tmp_path / "archive",
+            tmp_path / "reports",
+            tmp_path / "tasks.json",
+            as_of_date=date(2026, 12, 7),
+        )
+
+
+def test_rejects_non_json_task_board_path(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    with pytest.raises(ValueError, match="\.json"):
+        _run((*paths[:5], tmp_path / "tasks.txt"))
+
+
+def test_rejects_active_reference_for_unexpected_competence(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    _write_reference(paths[2], date(2026, 10, 1))
+
+    with pytest.raises(ValueError, match="Active reference competence must be"):
+        _run(paths)
+
+
+def test_rejects_already_promoted_reference_without_archive(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    _write_reference(paths[2], date(2026, 12, 1))
+
+    with pytest.raises(FileNotFoundError, match="archive is missing"):
+        _run(paths)
+
+
+def test_rejects_archive_from_the_wrong_competence(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    _, _, active, archive, _, _ = paths
+    _write_reference(active, date(2026, 12, 1))
+    archive.mkdir()
+    archived = archive / "active-reference_2026-11_archived.xlsx"
+    _write_reference(archived, date(2026, 10, 1))
+
+    with pytest.raises(ValueError, match="Archived reference does not match"):
+        _run(paths)
+
+
+def test_rejects_report_path_that_would_overwrite_movement_workbook(tmp_path: Path) -> None:
+    movement_directory = tmp_path / "movements"
+    movement_directory.mkdir()
+    movement_file = movement_directory / "reconciliation_2026-11.xlsx"
+    _write_movement(movement_file)
+    reference_path = tmp_path / "references" / "active-reference.xlsx"
+    reference_path.parent.mkdir()
+    _write_reference(reference_path)
+    paths = (
+        movement_directory,
+        movement_file,
+        reference_path,
+        tmp_path / "archive",
+        movement_directory,
+        tmp_path / "local-state" / "tasks.json",
+    )
+    before = reference_path.read_bytes()
+
+    with pytest.raises(ValueError, match="must not overwrite"):
+        _run(paths)
+
+    assert reference_path.read_bytes() == before
+
+
+def test_rejects_no_released_records_in_selected_movement_file(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    paths = _inputs(tmp_path)
+    movement_file = paths[1]
+    monkeypatch.setattr(monthly_close, "discover_movement_workbook", lambda *_: movement_file)
+    monkeypatch.setattr(monthly_close, "read_movement_workbook", lambda *_: ())
+
+    with pytest.raises(FileNotFoundError, match="No released movements"):
+        _run(paths)
+
+
+def test_rejects_existing_archive_with_different_contents(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    _, _, reference_path, archive_directory, _, _ = paths
+    archive_directory.mkdir()
+    archive_path = archive_directory / "active-reference_2026-11_archived.xlsx"
+    archive_path.write_bytes(b"different archive")
+    before = reference_path.read_bytes()
+
+    with pytest.raises(FileExistsError, match="different contents"):
+        _run(paths)
+
+    assert reference_path.read_bytes() == before
+
+
+def test_does_not_promote_when_task_board_is_invalid(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    _, _, reference_path, archive_directory, reports, task_board = paths
+    task_board.parent.mkdir()
+    task_board.write_text("{invalid", encoding="utf-8")
+    before = reference_path.read_bytes()
+
+    with pytest.raises(ValueError, match="Could not read simulated task board"):
+        _run(paths)
+
+    assert reference_path.read_bytes() == before
+    assert not archive_directory.exists()
+    assert (reports / "reconciliation_2026-11.xlsx").is_file()
+
+
+def test_does_not_promote_when_candidate_reference_fails_validation(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    paths = _inputs(tmp_path)
+    reference_path = paths[2]
+    before = reference_path.read_bytes()
+    original_reader = monthly_close.read_reference_workbook
+
+    def invalid_candidate(path: Path):
+        if Path(path).name == "next-reference.xlsx":
+            return ReferenceWorkbook(
+                companies=(ReferenceCompany("Wrong", 1.0, "01"),),
+                competence=date(2026, 12, 1),
+            )
+        return original_reader(path)
+
+    monkeypatch.setattr(monthly_close, "read_reference_workbook", invalid_candidate)
+
+    with pytest.raises(ValueError, match="does not match"):
+        _run(paths)
+
+    assert reference_path.read_bytes() == before
+    assert not paths[3].exists()
+
+
+def test_recovers_when_promotion_fails_after_archive_creation(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    paths = _inputs(tmp_path)
+    _, _, reference_path, archive_directory, _, _ = paths
+    before = reference_path.read_bytes()
+    real_replace = os.replace
+
+    def fail_active_promotion(source, destination) -> None:
+        if Path(destination).resolve() == reference_path.resolve():
+            raise OSError("active reference is locked")
+        real_replace(source, destination)
+
+    monkeypatch.setattr(monthly_close.os, "replace", fail_active_promotion)
+
+    with pytest.raises(OSError, match="active reference is locked"):
+        _run(paths)
+
+    archive_path = archive_directory / "active-reference_2026-11_archived.xlsx"
+    assert archive_path.read_bytes() == before
+    assert reference_path.read_bytes() == before
+
+    monkeypatch.setattr(monthly_close.os, "replace", real_replace)
+    recovered = _run(paths)
+
+    assert recovered.archived_reference_workbook == archive_path
+    assert recovered.next_competence == date(2026, 12, 1)
+    assert read_reference_workbook(reference_path).competence == date(2026, 12, 1)
+
+
+def test_ensure_archive_cleans_temporary_file_when_copy_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source.xlsx"
+    source.write_bytes(b"source")
+    archive = tmp_path / "archive"
+    monkeypatch.setattr(
+        monthly_close,
+        "copyfileobj",
+        Mock(side_effect=OSError("copy failed")),
+    )
+
+    with pytest.raises(OSError, match="copy failed"):
+        monthly_close._ensure_archive(source, archive)
+
+    assert not archive.exists()
+    assert tuple(tmp_path.glob(".archive.*.tmp")) == ()
+
+
+def test_ensure_archive_rejects_existing_directory_at_archive_path(tmp_path: Path) -> None:
+    source = tmp_path / "source.xlsx"
+    source.write_bytes(b"source")
+    archive = tmp_path / "archive"
+    archive.mkdir()
+
+    with pytest.raises(FileExistsError, match="different contents"):
+        monthly_close._ensure_archive(source, archive)
+
+
+def test_same_reference_rejects_competence_or_company_mismatch() -> None:
+    left = ReferenceWorkbook((ReferenceCompany("ACME", 10.0, "01"),), date(2026, 12, 1))
+    wrong_competence = ReferenceWorkbook(
+        (ReferenceCompany("ACME", 10.0, "01"),), date(2027, 1, 1)
+    )
+    wrong_quantity = ReferenceWorkbook(
+        (ReferenceCompany("ACME", 11.0, "01"),), date(2026, 12, 1)
+    )
+    different_company = ReferenceWorkbook(
+        (ReferenceCompany("Beta", 10.0, "01"),), date(2026, 12, 1)
+    )
+
+    assert not monthly_close._same_reference(left, wrong_competence)
+    assert not monthly_close._same_reference(left, wrong_quantity)
+    assert not monthly_close._same_reference(left, different_company)
+
+
+def test_candidate_validation_rejects_invalid_reference(tmp_path: Path) -> None:
+    candidate_path = tmp_path / "candidate.xlsx"
+    reference_writer.write_reference_workbook(
+        ReferenceWorkbook((ReferenceCompany("ACME", 10.0, "01"),), date(2026, 12, 1)),
+        candidate_path,
+    )
+    expected = ReferenceWorkbook(
+        (ReferenceCompany("ACME", 12.0, "01"),),
+        date(2026, 12, 1),
+    )
+
+    with pytest.raises(ValueError, match="does not match"):
+        monthly_close._validate_candidate(candidate_path, expected)
