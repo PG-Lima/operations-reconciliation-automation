@@ -99,7 +99,6 @@ The documentation is available in Portuguese and English:
 |---|---|---|
 | Architecture | [Arquitetura](docs/architecture.md) | [Architecture](docs/architecture.en.md) |
 | CLI | [Interface de linha de comando](docs/cli.md) | [Command-line interface](docs/cli.en.md) |
-| Fechamento mensal | [Fechamento mensal](docs/monthly-close.md) | [Monthly close](docs/monthly-close.en.md) |
 | Monthly close | [Fechamento mensal](docs/monthly-close.md) | [Monthly close](docs/monthly-close.en.md) |
 | Business rules | [Regras de negócio](docs/business-rules.md) | [Business rules](docs/business-rules.en.md) |
 | Learning guide | [Guia de aprendizagem](docs/learning-guide.md) | [Learning guide](docs/learning-guide.en.md) |
@@ -110,16 +109,19 @@ The documentation is available in Portuguese and English:
 
 ```text
 src/operations_reconciliation/
-├── adapters/     # Excel input, output, discovery, and local task-board adapters
-├── application/  # Reconciliation and monthly-close orchestration
-├── cli.py        # Command-line interface
-├── domain/       # Typed domain models
-├── services/     # Normalization, consolidation, comparison, task creation
-└── services/reference_generation.py  # Next-month reference rules
+├── adapters/        # Excel input/output, discovery, reference writer, local task board
+├── application/
+│   ├── monthly_close.py
+│   └── reconciliation.py
+├── cli.py            # Command-line interface
+├── domain/           # Typed domain models
+└── services/         # Normalization, consolidation, comparison, task/reference generation
 
-tests/unit/       # Fast tests for rules and file validation
-tests/integration/ # Excel-to-domain workflow tests
-docs/             # Bilingual architecture, rules, CLI, monthly close, learning, security, QA
+tests/
+├── unit/
+└── integration/
+
+docs/                 # Bilingual project documentation
 ```
 
 ## Excel input contracts
@@ -233,7 +235,6 @@ A documentação está disponível em português e inglês:
 | Arquitetura | [Arquitetura](docs/architecture.md) | [Architecture](docs/architecture.en.md) |
 | CLI | [Interface de linha de comando](docs/cli.md) | [Command-line interface](docs/cli.en.md) |
 | Fechamento mensal | [Fechamento mensal](docs/monthly-close.md) | [Monthly close](docs/monthly-close.en.md) |
-| Monthly close | [Fechamento mensal](docs/monthly-close.md) | [Monthly close](docs/monthly-close.en.md) |
 | Regras de negócio | [Regras de negócio](docs/business-rules.md) | [Business rules](docs/business-rules.en.md) |
 | Aprendizagem | [Guia de aprendizagem](docs/learning-guide.md) | [Learning guide](docs/learning-guide.en.md) |
 | Segurança | [Segurança e limites dos dados](docs/security.md) | [Security and data boundaries](docs/security.en.md) |
@@ -243,18 +244,19 @@ A documentação está disponível em português e inglês:
 
 ```text
 src/operations_reconciliation/
-├── adapters/     # Entrada, saída, descoberta Excel e quadro local simulado
-├── application/  # Orquestração da conciliação e do fechamento mensal
-├── cli.py        # Interface de linha de comando
-├── domain/       # Modelos tipados do domínio
-├── services/     # Normalização, consolidação, comparação e criação de tarefas
-└── services/reference_generation.py  # Regras da próxima referência
+├── adapters/        # Entrada/saída Excel, descoberta, escrita da referência e quadro local
+├── application/
+│   ├── monthly_close.py
+│   └── reconciliation.py
+├── cli.py            # Interface de linha de comando
+├── domain/           # Modelos tipados do domínio
+└── services/         # Normalização, consolidação, comparação e geração de referência
 
 tests/
-├── unit/         # Testes isolados de regras e adaptadores
-└── integration/  # Testes do fluxo completo com planilhas Excel
+├── unit/
+└── integration/
 
-docs/             # Guias bilíngues de arquitetura, regras, CLI, fechamento mensal, aprendizagem, segurança e qualidade
+docs/                 # Documentação bilíngue do projeto
 ```
 
 ## Contratos de entrada Excel
