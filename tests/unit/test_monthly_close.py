@@ -1,5 +1,5 @@
-from datetime import date
 import os
+from datetime import date
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -99,7 +99,7 @@ def test_rejects_unsupported_active_reference_extension(tmp_path: Path) -> None:
     active_reference = tmp_path / "reference.xls"
     active_reference.write_bytes(b"not used")
 
-    with pytest.raises(ValueError, match="must use .xlsx"):
+    with pytest.raises(ValueError, match=r"must use the \.xlsx"):
         monthly_close.run_monthly_close(
             tmp_path / "movements",
             active_reference,
@@ -112,7 +112,7 @@ def test_rejects_unsupported_active_reference_extension(tmp_path: Path) -> None:
 
 def test_rejects_non_json_task_board_path(tmp_path: Path) -> None:
     paths = _inputs(tmp_path)
-    with pytest.raises(ValueError, match="\.json"):
+    with pytest.raises(ValueError, match=r"\.json"):
         _run((*paths[:5], tmp_path / "tasks.txt"))
 
 
@@ -416,3 +416,21 @@ def test_ensure_archive_cleans_temporary_file_when_replace_fails(
     replace.assert_called_once()
     assert not archive.exists()
     assert tuple(tmp_path.glob(".archive.xlsx.*.tmp")) == ()
+
+
+def test_ensure_archive_cleans_up_when_temporary_file_creation_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source.xlsx"
+    source.write_bytes(b"source")
+    destination = tmp_path / "archive.xlsx"
+    create_temporary = Mock(side_effect=OSError("temporary archive unavailable"))
+    monkeypatch.setattr(monthly_close.tempfile, "NamedTemporaryFile", create_temporary)
+
+    with pytest.raises(OSError, match="temporary archive unavailable"):
+        monthly_close._ensure_archive(source, destination)
+
+    create_temporary.assert_called_once()
+    assert not destination.exists()
+    assert tuple(tmp_path.iterdir()) == (source,)
