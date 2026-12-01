@@ -327,3 +327,92 @@ def test_candidate_validation_rejects_invalid_reference(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="does not match"):
         monthly_close._validate_candidate(candidate_path, expected)
+
+
+def test_refuses_to_overwrite_an_already_promoted_but_changed_reference(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    active_reference = paths[2]
+    archive_directory = paths[3]
+    _write_reference(active_reference, date(2026, 12, 1))
+    archive_directory.mkdir()
+    archive_path = archive_directory / "active-reference_2026-11_archived.xlsx"
+    _write_reference(archive_path, date(2026, 11, 1))
+    before = active_reference.read_bytes()
+
+    with pytest.raises(ValueError, match="no longer matches"):
+        _run(paths)
+
+    assert active_reference.read_bytes() == before
+
+
+def test_rejects_archive_path_that_resolves_to_active_reference(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    paths = _inputs(tmp_path)
+    active_reference = paths[2]
+    monkeypatch.setattr(monthly_close, "_archive_path", lambda *_: active_reference)
+
+    with pytest.raises(ValueError, match="Archive path must differ"):
+        _run(paths)
+
+
+def test_uses_today_when_as_of_date_is_omitted(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 7)
+
+    monkeypatch.setattr(monthly_close, "date", FixedDate)
+    paths = _inputs(tmp_path)
+
+    result = monthly_close.run_monthly_close(
+        paths[0],
+        paths[2],
+        paths[3],
+        paths[4],
+        paths[5],
+    )
+
+    assert result.competence == date(2026, 11, 1)
+
+
+def test_same_reference_detects_length_quantity_and_schedule_mismatches() -> None:
+    left = ReferenceWorkbook(
+        (ReferenceCompany("ACME", 10.0, "01"),),
+        date(2026, 12, 1),
+    )
+    empty = ReferenceWorkbook((), date(2026, 12, 1))
+    no_quantity = ReferenceWorkbook(
+        (ReferenceCompany("ACME", None, "01"),),
+        date(2026, 12, 1),
+    )
+    wrong_schedule = ReferenceWorkbook(
+        (ReferenceCompany("ACME", 10.0, "02"),),
+        date(2026, 12, 1),
+    )
+
+    assert not monthly_close._same_reference(left, empty)
+    assert not monthly_close._same_reference(no_quantity, left)
+    assert not monthly_close._same_reference(left, wrong_schedule)
+
+
+def test_ensure_archive_cleans_temporary_file_when_replace_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source.xlsx"
+    source.write_bytes(b"source")
+    archive = tmp_path / "archive.xlsx"
+    replace = Mock(side_effect=OSError("archive rename failed"))
+    monkeypatch.setattr(monthly_close.os, "replace", replace)
+
+    with pytest.raises(OSError, match="archive rename failed"):
+        monthly_close._ensure_archive(source, archive)
+
+    replace.assert_called_once()
+    assert not archive.exists()
+    assert tuple(tmp_path.glob(".archive.xlsx.*.tmp")) == ()
