@@ -85,15 +85,19 @@ def test_cleans_candidate_when_atomic_replace_fails(
     assert tuple(tmp_path.iterdir()) == ()
 
 
-def test_cleans_up_when_writer_cannot_create_temporary_file(
+def test_cleans_up_when_writer_cannot_create_temporary_directory(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    create_temporary = Mock(side_effect=OSError("temporary file unavailable"))
-    monkeypatch.setattr(reference_writer.tempfile, "NamedTemporaryFile", create_temporary)
+    create_temporary_directory = Mock(side_effect=OSError("temporary directory unavailable"))
+    monkeypatch.setattr(
+        reference_writer.tempfile,
+        "TemporaryDirectory",
+        create_temporary_directory,
+    )
 
-    with pytest.raises(OSError, match="temporary file unavailable"):
+    with pytest.raises(OSError, match="temporary directory unavailable"):
         reference_writer.write_reference_workbook(_reference(), tmp_path / "reference.xlsx")
 
-    create_temporary.assert_called_once()
+    create_temporary_directory.assert_called_once()
     assert tuple(tmp_path.iterdir()) == ()
