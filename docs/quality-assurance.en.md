@@ -5,7 +5,7 @@ This document describes how quality is checked locally and through continuous in
 ## Objectives
 
 - Verify domain rules and workbook contracts.
-- Detect regressions in reading, discovery, consolidation, comparison, and report generation.
+- Detect regressions in reading, discovery, consolidation, comparison, report generation, and monthly close.
 - Validate the end-to-end reconciliation workflow with synthetic Excel workbooks.
 - Require statement and branch coverage according to the project configuration.
 - Apply static analysis rules through Ruff.
@@ -14,10 +14,10 @@ This document describes how quality is checked locally and through continuous in
 
 Tests are separated into two layers:
 
-- **Unit tests — tests/unit/:** verify isolated rules and components, including normalization, consolidation, comparison, Excel reading, discovery, report generation, application orchestration, the local task-board simulator, and CLI parsing/execution.
+- **Unit tests — tests/unit/:** verify isolated rules and components, including normalization, consolidation, comparison, Excel reading, discovery, report generation, monthly reference generation, Excel reference writing, application orchestration, monthly close, the local task-board simulator, and CLI parsing/execution.
 - **Integration tests — tests/integration/:** verify workflows connecting real components. They include the Excel-to-comparison flow and the complete flow from input workbooks to the final report.
 
-Local board tests verify JSON persistence, state validation, atomic writes, and deduplication. CLI tests verify date parsing, required arguments, application execution, and error messages. The test test_application_workflow_integration.py creates synthetic workbooks and runs the real workflow. It verifies classifications, totals, all seven report worksheets, creation of a task for a `Menor` company, deduplication on a second run, and preservation of the source workbooks.
+Local board tests verify JSON persistence, state validation, atomic writes, and deduplication. Monthly-close tests verify eligibility, actual-date cutoff, next-reference construction and writing, archiving, promotion, partial failures, and retries after promotion. The test test_monthly_close_integration.py runs the close with synthetic workbooks and verifies the active reference, archived copy, and absence of duplicate tasks on a second run. CLI tests cover both reconcile and close-month subcommands.
 
 ## Run checks locally
 
@@ -45,10 +45,16 @@ Run only integration tests:
 python -m pytest tests/integration -v
 ```
 
-Run the end-to-end application test:
+Run the end-to-end reconciliation test:
 
 ```bash
 python -m pytest tests/integration/test_application_workflow_integration.py -v
+```
+
+Run the end-to-end monthly-close test:
+
+```bash
+python -m pytest tests/integration/test_monthly_close_integration.py -v
 ```
 
 Run Ruff:
