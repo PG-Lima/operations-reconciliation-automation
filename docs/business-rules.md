@@ -69,19 +69,22 @@ Essa orquestração é local. A criação de tarefas simuladas ocorre somente qu
 5. A aba `Novas empresas` apresenta movimentações de empresas ausentes da referência, sem compará-las com uma quantidade esperada.
 6. A geração do relatório não modifica as planilhas de entrada nem acessa serviços externos.
 
-## Fechamento mensal — fluxo planejado
+## Fechamento mensal — fluxo implementado
 
-As regras abaixo descrevem uma evolução futura e não fazem parte do fluxo implementado atualmente.
+O subcomando close-month executa localmente o fechamento da competência anterior à data de execução. A execução é permitida na primeira segunda-feira do novo mês ou em qualquer data posterior, permitindo recuperar uma execução que não ocorreu no dia previsto. A CLI executa o comando manualmente; o repositório ainda não instala nem agenda uma tarefa do sistema operacional.
 
-1. A competência anterior será fechada na primeira segunda-feira do novo mês ou na primeira execução posterior, caso a máquina agendada estivesse indisponível.
-2. A planilha de fechamento será selecionada pela maior Data da Liberação válida dentro da competência; a data de modificação do arquivo será apenas critério de desempate.
-3. A maior data real de liberação definirá o corte. Não será necessário haver movimentação no último dia do calendário.
-4. A competência será avaliada no primeiro dia do mês seguinte, garantindo que o último dia previsto já tenha passado.
-5. O relatório final será gerado e os itens `Menor` serão processados antes da promoção da nova referência mensal.
-6. A nova referência conterá empresas com pelo menos um registro liberado no mês fechado. Empresas sem movimentação serão removidas; empresas novas serão adicionadas.
-7. Se não for possível selecionar ou validar uma fonte de fechamento, a referência vigente será preservada e a comparação da nova competência será interrompida.
+1. A competência fechada é o mês imediatamente anterior à data de execução. A primeira segunda-feira desse mês seguinte é a data mínima de elegibilidade.
+2. O arquivo de movimentações é selecionado pelas regras de descoberta existentes: maior Data da Liberação dentro da competência e data de modificação apenas como desempate.
+3. A data de corte é a maior Data da Liberação real encontrada na competência. Não é necessário existir movimento no último dia do calendário.
+4. A data de execução é utilizada como data de avaliação. Como a execução só é elegível a partir da primeira segunda-feira do mês seguinte, os dias previstos da competência fechada já passaram.
+5. O relatório Excel é gerado e as empresas `Menor` são processadas no quadro JSON local antes da promoção da referência.
+6. A nova referência contém somente empresas com pelo menos um registro `LIBERADO` no mês fechado. A quantidade esperada passa a ser o total efetivamente liberado; os dias previstos passam a ser os dias únicos de liberação observados. Empresas sem movimentação são removidas e empresas novas são incluídas.
+7. O arquivo de referência ativo deve corresponder à competência que será fechada. Em uma repetição após a promoção, a versão anterior é lida do arquivo arquivado e a referência ativa é validada contra o resultado reconstruído.
+8. A referência candidata é gravada em um arquivo temporário e relida pelo adaptador de entrada. O processo arquiva uma cópia byte a byte da referência anterior e só então substitui atomicamente o caminho ativo pela candidata validada.
+9. Se a seleção, leitura, comparação, geração do relatório, criação de tarefas, validação da candidata ou arquivamento falhar, a referência ativa não é promovida. A tarefa local e o arquivo de arquivamento usam regras idempotentes para permitir nova tentativa sem duplicar tarefas ou sobrescrever um arquivo arquivado diferente.
+10. O processo é destinado a execuções locais sequenciais. Ele não fornece coordenação entre múltiplos fechamentos concorrentes nem agenda automaticamente o comando.
 
-## Simulação local do quadro de tarefas
+# Simulação local do quadro de tarefas
 
 1. A simulação é opcional e só é executada quando o chamador fornece um caminho JSON por meio do argumento `--task-board` ou de `task_board_path` na aplicação.
 2. Somente empresas classificadas como `Menor` geram tarefas. Empresas `Aguardando`, `Igual`, `Maior`, `Não pagou` e `Sem referência` não geram tarefas.
