@@ -77,9 +77,6 @@ def test_builds_reference_from_released_companies_and_new_companies() -> None:
     result = build_next_reference(report, date(2026, 12, 1))
 
     assert result.competence == date(2026, 12, 1)
-    assert result.companies == (
-        pytest.helpers if False else result.companies
-    )
     assert [(item.company, item.expected_quantity, item.scheduled_days) for item in result.companies] == [
         ("Ácme Ltda.", 25.5, "04, 08"),
         ("New Company", 5.0, "12"),
