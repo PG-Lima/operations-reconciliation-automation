@@ -434,3 +434,24 @@ def test_ensure_archive_cleans_up_when_temporary_file_creation_fails(
     create_temporary.assert_called_once()
     assert not destination.exists()
     assert tuple(tmp_path.iterdir()) == (source,)
+
+
+def test_same_reference_detects_company_count_and_missing_actual_quantity() -> None:
+    one_company = ReferenceWorkbook(
+        (ReferenceCompany("ACME", 10.0, "01"),),
+        date(2026, 12, 1),
+    )
+    two_companies = ReferenceWorkbook(
+        (
+            ReferenceCompany("ACME", 10.0, "01"),
+            ReferenceCompany("Beta", 20.0, "02"),
+        ),
+        date(2026, 12, 1),
+    )
+    actual_missing_quantity = ReferenceWorkbook(
+        (ReferenceCompany("ACME", None, "01"),),
+        date(2026, 12, 1),
+    )
+
+    assert not monthly_close._same_reference(one_company, two_companies)
+    assert not monthly_close._same_reference(one_company, actual_missing_quantity)
