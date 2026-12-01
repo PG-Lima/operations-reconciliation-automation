@@ -21,7 +21,7 @@ O fluxo atual segue estas etapas:
 - **Domínio (`domain/`):** modelos tipados e imutáveis que representam os dados e resultados da conciliação.
 - **Serviços (`services/`):** regras de normalização, consolidação de movimentações, comparação e seleção de empresas `Menor` para tarefas simuladas. As regras não dependem de arquivos Excel ou serviços externos.
 - **Adaptadores (`adapters/`):** leitura e validação das planilhas Excel, descoberta de arquivos locais, geração do relatório Excel e persistência do quadro de tarefas simulado.
-- **Aplicação (`application/`):** coordena os adaptadores e serviços para executar o fluxo completo de uma conciliação local.
+- **Aplicação (`application/`):** coordena a conciliação individual e o fechamento mensal com arquivamento e promoção controlada da referência.
 - **CLI (`cli.py`):** interpreta os argumentos do terminal, valida o formato das datas e chama a função de aplicação sem duplicar regras de negócio.
 
 ## Adaptador de entrada Excel
@@ -67,9 +67,9 @@ Ao concluir, a função retorna um `ReconciliationResult` com as planilhas selec
 
 ## Interface de linha de comando
 
-O entry point `operations-reconciliation` disponibiliza o subcomando `reconcile`. Ele recebe os diretórios de movimentações e referência, a competência no formato `YYYY-MM`, a data de corte, o caminho de saída e, opcionalmente, a data de avaliação.
+O entry point `operations-reconciliation` disponibiliza os subcomandos `reconcile` e `close-month`. O primeiro chama `run_reconciliation()` para uma competência explicitamente informada. O segundo chama `run_monthly_close()` para fechar o mês anterior à data de execução, usando um caminho explícito para a referência ativa, a pasta de arquivamento, a pasta dos relatórios e o JSON do quadro local.
 
-A CLI valida os formatos de entrada e delega o processamento para `run_reconciliation()`. Ela não implementa descoberta, leitura, comparação ou geração de planilhas por conta própria. O código de saída é `0` em caso de sucesso, `1` para falhas da execução e `2` para argumentos inválidos tratados pelo argparse.
+A CLI valida os formatos de data e delega o processamento às funções de aplicação. Ela não implementa regras de negócio, leitura ou gravação de planilhas. O código de saída é `0` em caso de sucesso, `1` para falhas de execução e `2` para argumentos inválidos tratados pelo argparse. A CLI não instala um agendador do sistema operacional; o comando precisa ser executado na data elegível ou depois dela.
 
 ## Simulação local do quadro de tarefas
 
@@ -79,24 +79,30 @@ O serviço `services/task_creation.py` seleciona exclusivamente linhas com class
 
 O relatório Excel é gravado antes da simulação do quadro. Portanto, uma falha ao ler ou atualizar o arquivo JSON pode encerrar a execução com erro, embora o relatório já tenha sido produzido.
 
+## Fechamento mensal e promoção da referência
+
+A função `application/monthly_close.py` coordena o fechamento da competência anterior à data de execução. Ela exige que a data seja igual ou posterior à primeira segunda-feira do mês seguinte. A seleção das movimentações reutiliza o adaptador de descoberta, e a maior data real de liberação na competência define o corte.
+
+O fluxo lê a referência ativa, calcula a comparação, gera o relatório, constrói a nova referência a partir das empresas com registros liberados e grava uma candidata em diretório temporário. A candidata é relida pelo adaptador de entrada antes de qualquer promoção. As empresas `Menor` são processadas no quadro local, a referência anterior é arquivada byte a byte e, por último, a candidata validada substitui o caminho ativo por `os.replace`.
+
+Se a execução for repetida depois da promoção, a aplicação usa o arquivo arquivado como referência de origem, verifica que a referência ativa ainda corresponde ao resultado reconstruído e repete as etapas idempotentes sem duplicar tarefas. Se houver falha antes da promoção, o caminho ativo permanece com a referência anterior. O relatório pode já existir e algumas tarefas podem ter sido criadas; a deduplicação do quadro e a validação do arquivo de arquivo permitem uma nova tentativa.
+
+O processo é destinado a execuções locais sequenciais. Não há bloqueio para coordenar múltiplos fechamentos concorrentes.
+
 ## Limites da implementação atual
 
-A execução é local e depende dos diretórios e das datas fornecidos pelo chamador. O projeto não realiza autenticação em serviços remotos, não acessa diretamente ambientes Microsoft 365 ou Monday.com e não cria tarefas em quadros externos. A simulação local é opcional e não substitui uma integração real.
+A execução é local e depende dos caminhos fornecidos pelo chamador. O projeto não realiza autenticação em serviços remotos, não acessa diretamente ambientes Microsoft 365 ou Monday.com e não cria tarefas em quadros externos. A simulação local não substitui uma integração real.
 
-A aplicação não agenda execuções, não implementa fechamento mensal e não promove ou arquiva planilhas de referência.
+A aplicação não instala nem executa automaticamente um agendador. O operador deve executar `close-month` na primeira segunda-feira do mês ou depois dela.
 
 As planilhas de origem são utilizadas para leitura e não devem ser modificadas pelo fluxo de conciliação. A geração do relatório ocorre em um caminho de saída separado, e a aplicação impede que esse caminho sobrescreva os arquivos de entrada selecionados.
 
 ## Próximas etapas planejadas
 
-A próxima evolução prevista é um fluxo de fechamento mensal com arquivamento e promoção controlada da referência.
+O agendamento automático pelo sistema operacional e qualquer integração real com serviços remotos permanecem fora do escopo desta etapa. O processo de fechamento está disponível como comando local manual.
 
-Essas funcionalidades são planejamento e não fazem parte do fluxo implementado atualmente.
+## Garantias e limites do fechamento
 
-## Diretrizes planejadas para o fechamento mensal
+A aplicação valida a referência candidata antes da promoção, mantém uma cópia arquivada da versão anterior e usa substituição atômica para atualizar o caminho ativo. Uma repetição pode recuperar uma promoção concluída ou continuar depois de falhas anteriores sem duplicar tarefas.
 
-Quando o fechamento mensal for implementado, deverá ser repetível após falhas parciais. A referência vigente deverá permanecer disponível caso a validação dos dados ou o processamento de tarefas falhe.
-
-O desenho previsto inclui validar uma planilha temporária antes da promoção da referência, preservar a versão anterior no histórico e tornar a criação de tarefas idempotente, utilizando uma chave de negócio formada pela empresa normalizada e pela competência.
-
-Essas são diretrizes para uma etapa futura, não garantias de comportamento da implementação atual.
+Essas garantias se aplicam ao fluxo local sequencial. Não há coordenação entre execuções concorrentes, transação distribuída entre o relatório, o quadro JSON e o arquivo Excel, nem backup fora da pasta de arquivamento configurada.
