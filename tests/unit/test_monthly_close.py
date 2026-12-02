@@ -236,7 +236,7 @@ def test_does_not_promote_when_candidate_reference_fails_validation(
     original_reader = monthly_close.read_reference_workbook
 
     def invalid_candidate(path: Path):
-        if Path(path).name == "next-reference.xlsx":
+        if Path(path).name == "reference_candidate_2026-12.xlsx":
             return ReferenceWorkbook(
                 companies=(ReferenceCompany("Wrong", 1.0, "01"),),
                 competence=date(2026, 12, 1),
