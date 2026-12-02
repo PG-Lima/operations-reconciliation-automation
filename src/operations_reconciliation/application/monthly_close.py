@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import tempfile
 from dataclasses import dataclass
@@ -151,6 +153,81 @@ def _validate_candidate(
     return candidate
 
 
+def _sha256(path: Path) -> str:
+    """Return the SHA-256 digest of a file without loading it all into memory."""
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _preview_manifest_path(output_directory: Path, competence: date) -> Path:
+    return output_directory / f"monthly_close_preview_{competence:%Y-%m}.json"
+
+
+def _write_preview_manifest(path: Path, payload: dict[str, object]) -> None:
+    """Persist preview provenance atomically beside its reviewed artifacts."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            json.dump(payload, temporary, ensure_ascii=False, indent=2, sort_keys=True)
+            temporary.write("\\n")
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        os.replace(temporary_path, path)
+    except OSError:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        raise
+
+
+def _validate_preview_manifest(
+    manifest_path: Path,
+    *,
+    competence: date,
+    execution_date: date,
+    source_reference: Path,
+    movement_workbook: Path,
+    report_workbook: Path,
+    candidate_workbook: Path,
+) -> None:
+    """Require the exact unchanged preview generated from the current input files."""
+    if not manifest_path.is_file():
+        raise ValueError(
+            "No monthly-close preview manifest was found. Run the preview first, review "
+            "its report and candidate workbook, then apply with the same inputs and date."
+        )
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"Could not read monthly-close preview manifest: {error}") from error
+
+    expected = {
+        "schema_version": 1,
+        "competence": competence.strftime("%Y-%m"),
+        "execution_date": execution_date.isoformat(),
+        "source_reference_sha256": _sha256(source_reference),
+        "movement_workbook_sha256": _sha256(movement_workbook),
+        "report_sha256": _sha256(report_workbook),
+        "candidate_reference_sha256": _sha256(candidate_workbook),
+    }
+    if not isinstance(payload, dict) or payload != expected:
+        raise ValueError(
+            "The monthly-close preview is stale or one of its reviewed files has changed. "
+            "Create a fresh preview in a clean output directory before applying."
+        )
+
+
 def _promote_candidate(candidate_path: Path, active_reference: Path) -> None:
     """Atomically copy a validated candidate over the active reference."""
     active_reference.parent.mkdir(parents=True, exist_ok=True)
@@ -269,6 +346,7 @@ def run_monthly_close(
 
     report_path = output_root / f"reconciliation_{competence:%Y-%m}.xlsx"
     candidate_output_path = output_root / f"reference_candidate_{next_competence:%Y-%m}.xlsx"
+    manifest_path = _preview_manifest_path(output_root, competence)
     protected_paths = {
         movement_workbook.resolve(),
         source_reference_path.resolve(),
@@ -276,24 +354,63 @@ def run_monthly_close(
         archived_reference.resolve(),
         task_board.resolve(),
     }
-    if report_path.resolve() in protected_paths or candidate_output_path.resolve() in protected_paths:
+    generated_paths = {
+        report_path.resolve(),
+        candidate_output_path.resolve(),
+        manifest_path.resolve(),
+    }
+    if generated_paths.intersection(protected_paths):
         raise ValueError(
-            "Monthly report and candidate paths must not overwrite an input, reference, archive, or task board."
+            "Monthly report, candidate, and manifest paths must not overwrite an input, reference, archive, or task board."
         )
 
     next_reference = build_next_reference(comparison, next_competence)
-    if candidate_output_path.exists():
-        # Keep a reviewed preview immutable; never silently replace it with new input data.
+    if apply:
+        _validate_preview_manifest(
+            manifest_path,
+            competence=competence,
+            execution_date=execution_date,
+            source_reference=source_reference_path,
+            movement_workbook=movement_workbook,
+            report_workbook=report_path,
+            candidate_workbook=candidate_output_path,
+        )
         validated_candidate = _validate_candidate(candidate_output_path, next_reference)
-    else:
-        write_reference_workbook(next_reference, candidate_output_path)
-        validated_candidate = _validate_candidate(candidate_output_path, next_reference)
-
-    if report_path.exists():
-        # A preview report may already have been reviewed before an explicit apply.
         report_workbook = report_path
     else:
-        report_workbook = write_comparison_report(comparison, report_path)
+        if manifest_path.exists():
+            _validate_preview_manifest(
+                manifest_path,
+                competence=competence,
+                execution_date=execution_date,
+                source_reference=source_reference_path,
+                movement_workbook=movement_workbook,
+                report_workbook=report_path,
+                candidate_workbook=candidate_output_path,
+            )
+            validated_candidate = _validate_candidate(candidate_output_path, next_reference)
+            report_workbook = report_path
+        else:
+            if report_path.exists() or candidate_output_path.exists():
+                raise ValueError(
+                    "Monthly-close output files exist without a valid preview manifest. "
+                    "Use a clean output directory to create a new preview."
+                )
+            report_workbook = write_comparison_report(comparison, report_path)
+            write_reference_workbook(next_reference, candidate_output_path)
+            validated_candidate = _validate_candidate(candidate_output_path, next_reference)
+            _write_preview_manifest(
+                manifest_path,
+                {
+                    "schema_version": 1,
+                    "competence": competence.strftime("%Y-%m"),
+                    "execution_date": execution_date.isoformat(),
+                    "source_reference_sha256": _sha256(source_reference_path),
+                    "movement_workbook_sha256": _sha256(movement_workbook),
+                    "report_sha256": _sha256(report_workbook),
+                    "candidate_reference_sha256": _sha256(candidate_output_path),
+                },
+            )
 
     if already_promoted and not _same_reference(active_reference_data, validated_candidate):
         raise ValueError(
