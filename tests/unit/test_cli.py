@@ -183,15 +183,22 @@ def _monthly_close_arguments(tmp_path: Path) -> list[str]:
     ]
 
 
-def _monthly_close_result(tmp_path: Path, *, already_promoted: bool = False):
+def _monthly_close_result(
+    tmp_path: Path,
+    *,
+    already_promoted: bool = False,
+    applied: bool = False,
+):
     return SimpleNamespace(
         competence=date(2026, 11, 1),
         cutoff_date=date(2026, 11, 28),
         archived_reference_workbook=tmp_path / "archive" / "reference_2026-11_archived.xlsx",
         active_reference_workbook=tmp_path / "reference.xlsx",
         report_workbook=tmp_path / "reports" / "reconciliation_2026-11.xlsx",
-        task_board_result=SimpleNamespace(created_tasks=2, skipped_existing=1),
+        candidate_reference_workbook=tmp_path / "reports" / "reference_candidate_2026-12.xlsx",
+        task_board_result=SimpleNamespace(eligible_companies=3, created_tasks=2, skipped_existing=1),
         reference_was_already_promoted=already_promoted,
+        applied=applied,
     )
 
 
@@ -287,7 +294,7 @@ def test_close_month_cli_passes_apply_and_confirmation(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    run = Mock(return_value=_monthly_close_result(tmp_path))
+    run = Mock(return_value=_monthly_close_result(tmp_path, applied=True))
     monkeypatch.setattr(cli, "run_monthly_close", run)
     arguments = _monthly_close_arguments(tmp_path) + [
         "--apply", "--confirm-promotion", "2026-11"
