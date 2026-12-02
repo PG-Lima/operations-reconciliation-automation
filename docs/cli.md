@@ -37,7 +37,7 @@ Os diretórios e arquivos de entrada precisam existir e atender aos [contratos E
 
 ## Executar o fechamento mensal
 
-O comando fecha a competência anterior à data de execução. Ele só pode ser executado na primeira segunda-feira do mês seguinte ou depois dela. Sem `--as-of`, a aplicação usa a data local atual.
+O comando fecha a competência anterior à data de execução e só pode ser executado na primeira segunda-feira do mês seguinte ou depois dela. Sem `--as-of`, a aplicação usa a data local atual. **Por padrão, o comando executa uma prévia sem alterar a referência ativa, o arquivo de arquivamento ou o JSON de tarefas.**
 
 ```powershell
 operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json" --as-of 2026-12-07
@@ -47,22 +47,26 @@ operations-reconciliation close-month --movement-dir "data/movements" --referenc
 |---|---|---|
 | `--movement-dir` | Sim | Pasta local com as planilhas de movimentação. |
 | `--reference` | Sim | Arquivo Excel da referência ativa da competência que será fechada. |
-| `--archive-dir` | Sim | Pasta para arquivar a referência anterior. |
-| `--output-dir` | Sim | Pasta do relatório da competência fechada. |
-| `--task-board` | Sim | Arquivo JSON persistente para simular tarefas e permitir tentativas idempotentes. |
+| `--archive-dir` | Sim | Pasta para arquivar a referência anterior; usada somente com `--apply`. |
+| `--output-dir` | Sim | Pasta do relatório e da referência candidata. |
+| `--task-board` | Sim | Caminho JSON do quadro simulado; é gravado somente com `--apply`. |
 | `--as-of` | Não | Data de execução em `YYYY-MM-DD`; quando omitida, usa a data atual. |
+| `--apply` | Não | Solicita a aplicação efetiva: grava tarefas, arquiva a referência anterior e promove a candidata. |
+| `--confirm-promotion` | Com `--apply` | Confirma a competência exata em `YYYY-MM`; deve acompanhar `--apply`. |
 
-O fechamento gera um relatório chamado `reconciliation_YYYY-MM.xlsx`. A referência ativa só é substituída depois que o relatório e as tarefas forem processados, a referência candidata for relida e validada e a versão anterior for arquivada. Uma repetição após falha reutiliza o arquivo arquivado e ignora tarefas já criadas.
+A prévia gera `reconciliation_YYYY-MM.xlsx` e `reference_candidate_YYYY-MM.xlsx` dentro de `--output-dir`. Para aplicar, revise os dois arquivos e execute novamente com `--apply --confirm-promotion YYYY-MM`. A candidata existente é relida e validada; se não corresponder aos dados atuais, a aplicação falha em vez de substituí-la silenciosamente. Use somente dados fictícios em diretórios isolados.
+
+Na aplicação, o sistema persiste tarefas simuladas, arquiva uma cópia byte a byte da referência anterior e promove a candidata validada. O comando continua manual; o repositório não configura o Windows Task Scheduler nem outro agendador.
 
 A execução é manual. O repositório não configura o Windows Task Scheduler nem outro agendador do sistema operacional. Consulte o [guia de fechamento mensal](monthly-close.md) para os pré-requisitos, a ordem completa e os limites de recuperação.
 
 ## Códigos de saída
 
-- `0`: comando concluído. Na conciliação, o relatório foi gerado; no fechamento, a referência seguinte foi promovida.
-- `1`: falha de execução, inclusive fonte ausente/inválida, data de fechamento ainda não elegível, quadro JSON inválido ou falha de arquivamento/promoção. O relatório pode já existir e tarefas podem já ter sido criadas se uma etapa posterior falhar.
+- `0`: comando concluído. No fechamento mensal, a saída identifica se foi concluída uma prévia ou uma aplicação.
+- `1`: falha de execução, inclusive fonte ausente/inválida, data de fechamento ainda não elegível, candidata desatualizada, quadro JSON inválido ou falha de arquivamento/promoção. Uma prévia pode já ter gerado relatório ou candidata antes de uma falha posterior.
 - `2`: argumentos ausentes ou inválidos, tratados pelo argparse.
 
-A CLI não cria dados de exemplo, não agenda execuções, não acessa serviços remotos, não cria tarefas em quadros externos e não modifica as planilhas de movimentação. O subcomando `close-month` atualiza somente o caminho de referência ativa que foi informado, depois de arquivar e validar as etapas anteriores.
+A CLI não cria dados de exemplo, não agenda execuções, não acessa serviços remotos, não cria tarefas em quadros externos e não modifica as planilhas de movimentação. No fechamento mensal padrão, a referência ativa, o arquivo de arquivamento e o quadro JSON não são alterados. Somente o uso explícito de `--apply` pode modificar os caminhos de saída informados, após a confirmação exata da competência. Não execute o comando em dados ou diretórios reais de empregadores.
 
 ## Verificação
 
