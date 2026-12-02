@@ -44,6 +44,28 @@ class MonthlyCloseResult:
     next_reference: ReferenceWorkbook
     task_board_result: TaskBoardSimulationResult
     reference_was_already_promoted: bool
+    candidate_reference_workbook: Path
+    applied: bool
+
+
+class _PreviewTaskBoard:
+    """Collect planned tasks in memory without reading or writing persistent state."""
+
+    def __init__(self) -> None:
+        self._identities: set[tuple[str, str]] = set()
+
+    def create_task(
+        self,
+        title: str,
+        *,
+        company_key: str,
+        competence: date,
+    ) -> bool:
+        identity = (company_key, competence.strftime("%Y-%m"))
+        if identity in self._identities:
+            return False
+        self._identities.add(identity)
+        return True
 
 
 def first_monday(year: int, month: int) -> date:
@@ -129,6 +151,31 @@ def _validate_candidate(
     return candidate
 
 
+def _promote_candidate(candidate_path: Path, active_reference: Path) -> None:
+    """Atomically copy a validated candidate over the active reference."""
+    active_reference.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=active_reference.parent,
+            prefix=f".{active_reference.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            with candidate_path.open("rb") as source_stream:
+                copyfileobj(source_stream, temporary)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+
+        os.replace(temporary_path, active_reference)
+    except OSError:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        raise
+
+
 def run_monthly_close(
     movement_directory: Path,
     reference_path: Path,
@@ -137,17 +184,25 @@ def run_monthly_close(
     task_board_path: Path,
     *,
     as_of_date: date | None = None,
+    apply: bool = False,
+    confirm_promotion: date | None = None,
 ) -> MonthlyCloseResult:
-    """Close the previous month and promote a validated next reference.
+    """Preview the previous month's close, or apply it after explicit confirmation.
 
-    The close becomes eligible on the first Monday of the new month. A later execution
-    date is accepted, so an unavailable scheduled run can be recovered on the next run.
-    The active reference is replaced only after the report, task simulation, candidate
-    workbook validation, and archive copy have succeeded.
+    A normal run writes only a report and candidate reference under the output directory.
+    It never changes the active reference, archive, or persistent task-board JSON. Applying
+    the close requires both apply=True and confirmation of the exact competence.
     """
     execution_date = date.today() if as_of_date is None else as_of_date
     competence = previous_competence(execution_date)
     next_competence = date(execution_date.year, execution_date.month, 1)
+    if apply and confirm_promotion != competence:
+        raise ValueError(
+            f"Applying the close requires confirmation for competence {competence:%Y-%m}."
+        )
+    if not apply and confirm_promotion is not None:
+        raise ValueError("Promotion confirmation can only be used together with apply=True.")
+
     eligible_date = first_monday(execution_date.year, execution_date.month)
     if execution_date < eligible_date:
         raise ValueError(
@@ -213,6 +268,7 @@ def run_monthly_close(
     )
 
     report_path = output_root / f"reconciliation_{competence:%Y-%m}.xlsx"
+    candidate_output_path = output_root / f"reference_candidate_{next_competence:%Y-%m}.xlsx"
     protected_paths = {
         movement_workbook.resolve(),
         source_reference_path.resolve(),
@@ -220,30 +276,27 @@ def run_monthly_close(
         archived_reference.resolve(),
         task_board.resolve(),
     }
-    if report_path.resolve() in protected_paths:
-        raise ValueError("Monthly report path must not overwrite an input, reference, archive, or task board.")
+    if report_path.resolve() in protected_paths or candidate_output_path.resolve() in protected_paths:
+        raise ValueError(
+            "Monthly report and candidate paths must not overwrite an input, reference, archive, or task board."
+        )
 
     report_workbook = write_comparison_report(comparison, report_path)
     next_reference = build_next_reference(comparison, next_competence)
+    write_reference_workbook(next_reference, candidate_output_path)
+    validated_candidate = _validate_candidate(candidate_output_path, next_reference)
+    if already_promoted and not _same_reference(active_reference_data, validated_candidate):
+        raise ValueError(
+            "Active reference no longer matches the previously promoted monthly close."
+        )
 
-    active_reference.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(
-        prefix=".monthly-close-",
-        dir=active_reference.parent,
-    ) as temporary_directory:
-        candidate_path = Path(temporary_directory) / "next-reference.xlsx"
-        write_reference_workbook(next_reference, candidate_path)
-        validated_candidate = _validate_candidate(candidate_path, next_reference)
-        if already_promoted and not _same_reference(active_reference_data, validated_candidate):
-            raise ValueError(
-                "Active reference no longer matches the previously promoted monthly close."
-            )
-
+    if apply:
         board = LocalTaskBoard(task_board)
         task_result = create_underpaid_tasks(comparison, competence, board)
-
         _ensure_archive(source_reference_path, archived_reference)
-        os.replace(candidate_path, active_reference)
+        _promote_candidate(candidate_output_path, active_reference)
+    else:
+        task_result = create_underpaid_tasks(comparison, competence, _PreviewTaskBoard())
 
     return MonthlyCloseResult(
         competence=competence,
@@ -258,4 +311,6 @@ def run_monthly_close(
         next_reference=validated_candidate,
         task_board_result=task_result,
         reference_was_already_promoted=already_promoted,
+        candidate_reference_workbook=candidate_output_path,
+        applied=apply,
     )
