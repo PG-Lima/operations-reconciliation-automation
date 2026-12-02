@@ -436,8 +436,10 @@ def run_monthly_close(
 
     if apply:
         board = LocalTaskBoard(task_board)
-        task_result = create_underpaid_tasks(comparison, competence, board)
+        # Validate persistent task-board state before creating an archive or new tasks.
+        board.list_titles()
         _ensure_archive(source_reference_path, archived_reference)
+        task_result = create_underpaid_tasks(comparison, competence, board)
         _promote_candidate(candidate_output_path, active_reference)
     else:
         task_result = create_underpaid_tasks(comparison, competence, _PreviewTaskBoard())
