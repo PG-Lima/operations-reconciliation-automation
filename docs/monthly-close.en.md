@@ -1,26 +1,26 @@
 # Monthly close
 
-The `close-month` subcommand locally closes the competence before the execution date and promotes a new monthly reference after validating the result. The process is manual: the repository does not install or schedule a Windows Task Scheduler, cron, or other operating-system job.
+The `close-month` subcommand calculates the close for the previous competence and prepares a new monthly reference. **It runs in preview mode by default**: it writes a report and a candidate workbook without archiving the active reference, promoting the candidate, or persisting tasks to the local JSON board.
+
+This is an educational project and must be run with synthetic data. The workflow is manual; the repository does not install or schedule Windows Task Scheduler, cron, or another operating-system job.
 
 ## Prerequisites
 
-- A movement workbook for the competence being closed.
-- The active reference workbook path, whose header must identify that same competence.
-- An archive directory for an immutable copy of the previous reference.
-- A report directory.
-- A local JSON file for the simulated task board.
+- A synthetic movement workbook for the competence being closed.
+- The active reference workbook, whose header must identify that same competence.
+- An archive directory for the previous reference (used only with `--apply`).
+- A directory for reports and candidates.
+- A JSON path for the simulated task board (read/written only with `--apply`).
 
-Use synthetic data only in the public project. The active reference, report, archive, and JSON file may contain company names and operational quantities. Store them appropriately and keep them out of Git.
+Do not use employer or customer workbooks in the public project. Keep sample data and generated artifacts outside corporate or synchronized folders.
 
 ## Eligibility and competence
 
-The closed competence is the month immediately before the execution date. The command becomes eligible on the first Monday of the following month and remains eligible on any later date. If the scheduled run does not happen, a later manual run in the same month is still allowed.
+The closed competence is the month immediately before the execution date. The command becomes eligible on the first Monday of the following month or later.
 
-The optional `--as-of` argument supplies an execution date for tests and controlled recovery. When omitted, the application uses the current local date.
+The optional `--as-of` argument supplies a deterministic execution date for tests. When omitted, the application uses the current local date. For example, `--as-of 2026-12-07` closes November 2026.
 
-Example: with `--as-of 2026-12-07`, the closed competence is November 2026. A run on December 6 is not yet eligible; December 7 or any later date is.
-
-## Run the close
+## Default preview
 
 In PowerShell, with the virtual environment active and the package installed:
 
@@ -28,46 +28,42 @@ In PowerShell, with the virtual environment active and the package installed:
 operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json" --as-of 2026-12-07
 ```
 
-Arguments:
+The preview creates:
 
-| Argument | Required | Description |
-|---|---|---|
-| `--movement-dir` | Yes | Local folder containing movement workbooks. |
-| `--reference` | Yes | Path to the Excel file representing the active reference. |
-| `--archive-dir` | Yes | Folder receiving the archived copy of the previous reference. |
-| `--output-dir` | Yes | Folder for the reconciliation report for the closed competence. |
-| `--task-board` | Yes | Persistent JSON used to create simulated tasks without duplicates. |
-| `--as-of` | No | Execution date in `YYYY-MM-DD` format; defaults to the current date. |
+- `reports/reconciliation_2026-11.xlsx`: the comparison report.
+- `reports/reference_candidate_2026-12.xlsx`: the next reference candidate for inspection.
 
-The report is named `reconciliation_YYYY-MM.xlsx`. The archived file name is based on the active file and the closed competence, for example `active-reference_2026-11_archived.xlsx`.
+Preview mode does not write to `--task-board`, create the archive file, or replace the path supplied to `--reference`. It calculates eligible tasks in memory and reports how many would be planned.
+
+## Explicit application
+
+After opening and reviewing the report and candidate reference, application can be requested explicitly:
+
+```powershell
+operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json" --as-of 2026-12-07 --apply --confirm-promotion 2026-11
+```
+
+`--apply` is required to persist simulated tasks, archive the previous reference, and promote the candidate to the path supplied through `--reference`. `--confirm-promotion` is also required and must exactly match the competence being closed, in `YYYY-MM` format. A missing or mismatched confirmation stops execution before processing the workbooks.
+
+Even in apply mode, use only an isolated copy of synthetic files. Never point the command at real, shared, or synchronized folders.
 
 ## How the next reference is built
 
-The movement workbook is selected by the existing discovery rules: latest Release Date within the competence, with file modification time used only as a tie-breaker. The greatest actual Release Date defines the cutoff; a movement on the final calendar day is not required.
+The movement workbook is selected using the existing discovery rules. The greatest actual Release Date in the closed competence defines the cutoff.
 
-The next reference contains only companies with at least one `LIBERADO` record in the closed competence. For each company:
+The next reference contains only companies with at least one `LIBERADO` record in the closed competence. Each company's next expected quantity becomes its actual released total, and its scheduled days become the unique observed release days. Companies without movement are removed; new companies with released movement are included.
 
-- The next competence's expected quantity becomes the actual released total.
-- The next competence's scheduled days become the unique observed release days.
-- Companies present in the previous reference but without movement are removed.
-- Newly observed companies with movement are included.
+## Execution order and limits
 
-## Execution order and promotion safety
+1. Validate the date and read the active reference.
+2. Discover and read movements for the closed competence.
+3. Calculate the comparison and generate the report.
+4. Build the candidate reference and read it back to validate competence, companies, quantities, and days.
+5. In preview mode, stop here and calculate tasks in memory only.
+6. With `--apply`, persist simulated tasks, archive the previous reference, and atomically replace the active path with the validated candidate.
 
-1. Validate the execution date and active reference.
-2. Discover and read the movement workbook for the closed competence.
-3. Set the cutoff to the greatest actual release date and calculate the comparison.
-4. Generate the Excel report.
-5. Build the next competence's reference in a temporary workbook.
-6. Read the candidate back and validate its competence, companies, quantities, and days.
-7. Process `Menor` companies in the local board. The normalized company + competence key makes retries idempotent.
-8. Archive a byte-for-byte copy of the previous reference.
-9. Atomically replace the active reference path with the validated candidate.
-
-The active reference is promoted only after the previous steps succeed. If task creation, candidate validation, or archiving fails, the active file remains on the previous version. The report may already exist and some tasks may already have been created; the next run skips existing tasks and can continue the close.
-
-If the process is repeated after promotion, the previous reference is recovered from the archive. The application checks that the active reference still matches the reconstructed result before repeating promotion. If the active reference has been changed since closing, the retry stops rather than silently overwriting it.
+The archive is a byte-for-byte copy, and retries verify that an existing archive matches the original reference. Promotion is atomic on the same filesystem, but this does not replace human review, file isolation, or an independent backup.
 
 ## Limitations
 
-The workflow is local and sequential. It does not integrate with Monday.com, create external tasks, schedule itself, coordinate concurrent executions, or provide a distributed transaction across the report, JSON, and Excel files. The archived file is not a substitute for an external backup.
+The workflow is local and sequential. It has no Monday.com integration, external task creation, automatic scheduling, or coordination of concurrent executions. The task board is only a JSON simulation.
