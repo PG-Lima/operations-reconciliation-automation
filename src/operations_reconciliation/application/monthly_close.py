@@ -281,10 +281,20 @@ def run_monthly_close(
             "Monthly report and candidate paths must not overwrite an input, reference, archive, or task board."
         )
 
-    report_workbook = write_comparison_report(comparison, report_path)
     next_reference = build_next_reference(comparison, next_competence)
-    write_reference_workbook(next_reference, candidate_output_path)
-    validated_candidate = _validate_candidate(candidate_output_path, next_reference)
+    if candidate_output_path.exists():
+        # Keep a reviewed preview immutable; never silently replace it with new input data.
+        validated_candidate = _validate_candidate(candidate_output_path, next_reference)
+    else:
+        write_reference_workbook(next_reference, candidate_output_path)
+        validated_candidate = _validate_candidate(candidate_output_path, next_reference)
+
+    if report_path.exists():
+        # A preview report may already have been reviewed before an explicit apply.
+        report_workbook = report_path
+    else:
+        report_workbook = write_comparison_report(comparison, report_path)
+
     if already_promoted and not _same_reference(active_reference_data, validated_candidate):
         raise ValueError(
             "Active reference no longer matches the previously promoted monthly close."
