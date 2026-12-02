@@ -246,11 +246,16 @@ def test_close_month_cli_reports_recovered_promotion(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    run = Mock(return_value=_monthly_close_result(tmp_path, already_promoted=True))
+    run = Mock(return_value=_monthly_close_result(tmp_path, already_promoted=True, applied=True))
     monkeypatch.setattr(cli, "run_monthly_close", run)
+    arguments = _monthly_close_arguments(tmp_path) + [
+        "--apply", "--confirm-promotion", "2026-11"
+    ]
 
-    assert cli.main(_monthly_close_arguments(tmp_path)) == 0
-    assert "Monthly close preview completed successfully." in capsys.readouterr().out
+    assert cli.main(arguments) == 0
+    output = capsys.readouterr().out
+    assert "Monthly close applied successfully." in output
+    assert "Recovered an already-promoted monthly close." in output
 
 
 @pytest.mark.parametrize(
