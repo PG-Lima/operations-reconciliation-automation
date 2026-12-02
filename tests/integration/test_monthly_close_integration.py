@@ -71,6 +71,21 @@ def test_closes_month_archives_promotes_and_recovers_an_already_promoted_referen
     output_directory = tmp_path / "reports"
     task_board_path = tmp_path / "local-state" / "task-board.json"
 
+    preview = run_monthly_close(
+        movement_directory,
+        reference_path,
+        archive_directory,
+        output_directory,
+        task_board_path,
+        as_of_date=date(2026, 12, 7),
+    )
+    assert preview.applied is False
+    assert preview.candidate_reference_workbook.is_file()
+    assert preview.report_workbook.is_file()
+    assert reference_path.read_bytes() == original_reference
+    assert not archive_directory.exists()
+    assert not task_board_path.exists()
+
     result = run_monthly_close(
         movement_directory,
         reference_path,
