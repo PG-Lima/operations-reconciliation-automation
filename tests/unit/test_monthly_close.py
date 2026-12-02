@@ -566,3 +566,105 @@ def test_apply_rejects_changed_preview_candidate(tmp_path: Path) -> None:
 
     assert read_reference_workbook(paths[2]).competence == date(2026, 11, 1)
     assert not paths[3].exists()
+
+
+
+def test_apply_requires_a_preview_manifest(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+
+    with pytest.raises(ValueError, match="No monthly-close preview manifest"):
+        monthly_close.run_monthly_close(
+            paths[0], paths[2], paths[3], paths[4], paths[5],
+            as_of_date=date(2026, 12, 7), apply=True,
+            confirm_promotion=date(2026, 11, 1),
+        )
+
+    assert read_reference_workbook(paths[2]).competence == date(2026, 11, 1)
+    assert not paths[3].exists()
+
+
+def test_apply_rejects_an_unreadable_preview_manifest(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    manifest = monthly_close._preview_manifest_path(paths[4], date(2026, 11, 1))
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text("{invalid", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Could not read monthly-close preview manifest"):
+        monthly_close.run_monthly_close(
+            paths[0], paths[2], paths[3], paths[4], paths[5],
+            as_of_date=date(2026, 12, 7), apply=True,
+            confirm_promotion=date(2026, 11, 1),
+        )
+
+
+def test_apply_rejects_a_changed_reviewed_report(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    preview = monthly_close.run_monthly_close(
+        paths[0], paths[2], paths[3], paths[4], paths[5],
+        as_of_date=date(2026, 12, 7),
+    )
+    preview.report_workbook.write_bytes(b"changed report")
+
+    with pytest.raises(ValueError, match="preview is stale"):
+        monthly_close.run_monthly_close(
+            paths[0], paths[2], paths[3], paths[4], paths[5],
+            as_of_date=date(2026, 12, 7), apply=True,
+            confirm_promotion=date(2026, 11, 1),
+        )
+
+    assert read_reference_workbook(paths[2]).competence == date(2026, 11, 1)
+    assert not paths[3].exists()
+
+
+def test_preview_rejects_output_files_without_manifest(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    paths[4].mkdir()
+    (paths[4] / "reconciliation_2026-11.xlsx").write_bytes(b"old report")
+
+    with pytest.raises(ValueError, match="without a valid preview manifest"):
+        monthly_close.run_monthly_close(
+            paths[0], paths[2], paths[3], paths[4], paths[5],
+            as_of_date=date(2026, 12, 7),
+        )
+
+
+def test_preview_manifest_writer_cleans_temporary_file_when_replace_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    manifest = tmp_path / "preview.json"
+    monkeypatch.setattr(
+        monthly_close.os,
+        "replace",
+        Mock(side_effect=OSError("manifest replace failed")),
+    )
+
+    with pytest.raises(OSError, match="manifest replace failed"):
+        monthly_close._write_preview_manifest(manifest, {"schema_version": 1})
+
+    assert not manifest.exists()
+    assert tuple(tmp_path.glob(".preview.json.*.tmp")) == ()
+
+
+def test_preview_manifest_writer_handles_temporary_file_creation_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    manifest = tmp_path / "preview.json"
+    temporary = Mock(side_effect=OSError("manifest temporary unavailable"))
+    monkeypatch.setattr(monthly_close.tempfile, "NamedTemporaryFile", temporary)
+
+    with pytest.raises(OSError, match="manifest temporary unavailable"):
+        monthly_close._write_preview_manifest(manifest, {"schema_version": 1})
+
+    temporary.assert_called_once()
+    assert not manifest.exists()
+    assert tuple(tmp_path.iterdir()) == ()
+
+
+def test_preview_task_board_deduplicates_in_memory() -> None:
+    board = monthly_close._PreviewTaskBoard()
+    competence = date(2026, 11, 1)
+
+    assert board.create_task("ACME - 2026-11", company_key="acme", competence=competence)
+    assert not board.create_task("ACME - 2026-11", company_key="acme", competence=competence)
