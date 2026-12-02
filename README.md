@@ -31,7 +31,7 @@ This repository has two equally important goals:
 - Orchestrate a complete local reconciliation run from explicitly supplied folders, competence, and dates.
 - Run the reconciliation workflow through the installed `operations-reconciliation` command-line interface.
 - Optionally create title-only simulated tasks for companies classified as `Menor`, using a persistent local JSON board and a normalized company/competence deduplication key.
-- Close the previous competence on or after the first Monday of the new month, generate the monthly report, process simulated underpaid tasks, archive the previous reference, and promote a validated next reference.
+- Preview the previous competence close, generate the report and next-reference candidate, and calculate planned tasks without changing operational files; require explicit confirmation to persist the task simulation, archive the previous reference, and promote the candidate.
 
 ## Requirements
 
@@ -166,7 +166,7 @@ Este repositório tem dois objetivos igualmente importantes:
 - Orquestrar uma execução local completa a partir das pastas, competência e datas informadas, gerando o relatório Excel.
 - Executar o fluxo pelo comando de linha de comando `operations-reconciliation` instalado no ambiente Python.
 - Criar opcionalmente tarefas simuladas, contendo apenas o título, para empresas classificadas como `Menor`, usando um quadro JSON local persistente e uma chave de deduplicação por empresa normalizada/competência.
-- Fechar a competência anterior na primeira segunda-feira do novo mês ou depois dela, gerar o relatório, processar tarefas simuladas, arquivar a referência anterior e promover uma nova referência validada.
+- Pré-visualizar o fechamento da competência anterior, gerar o relatório e a referência candidata e calcular tarefas planejadas sem alterar arquivos operacionais; exigir confirmação explícita para persistir a simulação, arquivar a referência anterior e promover a candidata.
 
 ## Requisitos
 
