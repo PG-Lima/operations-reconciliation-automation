@@ -72,15 +72,15 @@ See the [CLI guide](docs/cli.en.md) for argument details and exit codes.
 
 ## Run a monthly close
 
-The command closes the month before the execution date. It is eligible from the first Monday of the new month onward; the optional `--as-of` argument is intended for deterministic tests and controlled recovery.
+The command closes the month before the execution date and is eligible from the first Monday of the new month onward. **Preview mode is the default**: it generates a report and a candidate reference under `reports/`, but does not archive or replace the active reference and does not write to the task-board JSON.
 
 ```powershell
 operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json"
 ```
 
-The active reference must represent the competence being closed. The command generates `reconciliation_YYYY-MM.xlsx`, archives the previous reference, and replaces the active reference only after the candidate workbook is validated. This is a manual command; automatic operating-system scheduling is not configured by the repository.
+Review `reconciliation_YYYY-MM.xlsx` and `reference_candidate_YYYY-MM.xlsx`. To explicitly apply the reviewed candidate, pass both `--apply` and `--confirm-promotion YYYY-MM`, where the month matches the competence being closed. Applying persists the local task simulation, archives the previous reference, and promotes the validated candidate. Use only synthetic data in isolated folders.
 
-See the [monthly close guide](docs/monthly-close.en.md) for the execution order, retry behavior, and path requirements.
+This is a manual command; automatic operating-system scheduling is not configured. See the [monthly close guide](docs/monthly-close.en.md) for execution and safety details.
 
 ## Run the checks
 
@@ -207,15 +207,15 @@ Consulte o [guia da CLI](docs/cli.md) para detalhes dos argumentos e códigos de
 
 ## Executar o fechamento mensal
 
-O comando fecha o mês anterior à data de execução. Ele fica elegível a partir da primeira segunda-feira do novo mês; o argumento opcional `--as-of` é destinado a testes determinísticos e recuperação controlada.
+O comando fecha o mês anterior à data de execução e fica elegível a partir da primeira segunda-feira do novo mês. **O padrão é a prévia**: gera o relatório e uma referência candidata em `reports/`, mas não arquiva nem substitui a referência ativa e não grava no JSON do quadro de tarefas.
 
 ```powershell
 operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json"
 ```
 
-A referência ativa deve corresponder à competência que será fechada. O comando gera `reconciliation_YYYY-MM.xlsx`, arquiva a referência anterior e substitui a referência ativa somente após validar a planilha candidata. A execução é manual; o repositório não configura agendamento automático do sistema operacional.
+Revise `reconciliation_YYYY-MM.xlsx` e `reference_candidate_YYYY-MM.xlsx`. Para aplicar explicitamente a candidata revisada, informe `--apply` e `--confirm-promotion YYYY-MM`, repetindo a competência que será fechada. A aplicação persiste a simulação local de tarefas, arquiva a referência anterior e promove a candidata validada. Use somente dados fictícios em pastas isoladas.
 
-Consulte o [guia de fechamento mensal](docs/monthly-close.md) para conhecer a ordem de execução, as tentativas seguras e os caminhos necessários.
+A execução é manual; o repositório não configura agendamento automático do sistema operacional. Consulte o [guia de fechamento mensal](docs/monthly-close.md) para detalhes de execução e segurança.
 
 ## Executar as verificações
 
