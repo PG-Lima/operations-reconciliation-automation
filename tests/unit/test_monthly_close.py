@@ -50,6 +50,8 @@ def _inputs(tmp_path: Path, *, output_directory: Path | None = None):
 
 def _run(paths, **kwargs):
     movement_directory, _, reference_path, archive_directory, reports, task_board = paths
+    kwargs.setdefault("apply", True)
+    kwargs.setdefault("confirm_promotion", date(2026, 11, 1))
     return monthly_close.run_monthly_close(
         movement_directory,
         reference_path,
@@ -375,6 +377,8 @@ def test_uses_today_when_as_of_date_is_omitted(
         paths[3],
         paths[4],
         paths[5],
+        apply=True,
+        confirm_promotion=date(2026, 11, 1),
     )
 
     assert result.competence == date(2026, 11, 1)
@@ -455,3 +459,58 @@ def test_same_reference_detects_company_count_and_missing_actual_quantity() -> N
 
     assert not monthly_close._same_reference(one_company, two_companies)
     assert not monthly_close._same_reference(one_company, actual_missing_quantity)
+
+
+
+def test_preview_is_default_and_does_not_change_reference_archive_or_task_board(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    _, _, reference_path, archive_directory, reports, task_board = paths
+    original_reference = reference_path.read_bytes()
+
+    result = monthly_close.run_monthly_close(
+        paths[0],
+        reference_path,
+        archive_directory,
+        reports,
+        task_board,
+        as_of_date=date(2026, 12, 7),
+    )
+
+    assert result.applied is False
+    assert result.candidate_reference_workbook.is_file()
+    assert result.report_workbook.is_file()
+    assert reference_path.read_bytes() == original_reference
+    assert not archive_directory.exists()
+    assert not task_board.exists()
+    assert result.task_board_result.created_tasks == result.task_board_result.eligible_companies
+
+
+def test_apply_requires_exact_competence_confirmation(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    with pytest.raises(ValueError, match="requires confirmation for competence 2026-11"):
+        monthly_close.run_monthly_close(
+            paths[0], paths[2], paths[3], paths[4], paths[5],
+            as_of_date=date(2026, 12, 7), apply=True,
+        )
+
+
+def test_preview_rejects_promotion_confirmation_without_apply(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    with pytest.raises(ValueError, match="only be used together with apply"):
+        monthly_close.run_monthly_close(
+            paths[0], paths[2], paths[3], paths[4], paths[5],
+            as_of_date=date(2026, 12, 7), confirm_promotion=date(2026, 11, 1),
+        )
+
+
+def test_apply_updates_reference_only_after_archive_and_candidate_validation(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    before = paths[2].read_bytes()
+
+    result = _run(paths)
+
+    assert result.applied is True
+    assert result.candidate_reference_workbook.is_file()
+    assert result.archived_reference_workbook.read_bytes() == before
+    assert read_reference_workbook(paths[2]).competence == date(2026, 12, 1)
+    assert paths[5].is_file()
