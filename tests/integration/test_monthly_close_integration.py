@@ -78,6 +78,8 @@ def test_closes_month_archives_promotes_and_recovers_an_already_promoted_referen
         output_directory,
         task_board_path,
         as_of_date=date(2026, 12, 7),
+        apply=True,
+        confirm_promotion=date(2026, 11, 1),
     )
 
     assert result.competence == date(2026, 11, 1)
@@ -118,6 +120,8 @@ def test_closes_month_archives_promotes_and_recovers_an_already_promoted_referen
         output_directory,
         task_board_path,
         as_of_date=date(2026, 12, 9),
+        apply=True,
+        confirm_promotion=date(2026, 11, 1),
     )
 
     assert repeated.reference_was_already_promoted
