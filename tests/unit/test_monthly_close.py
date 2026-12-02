@@ -50,15 +50,29 @@ def _inputs(tmp_path: Path, *, output_directory: Path | None = None):
 
 def _run(paths, **kwargs):
     movement_directory, _, reference_path, archive_directory, reports, task_board = paths
-    kwargs.setdefault("apply", True)
-    kwargs.setdefault("confirm_promotion", date(2026, 11, 1))
+    as_of = kwargs.pop("as_of_date", date(2026, 12, 7))
+    apply = kwargs.pop("apply", True)
+    confirmation = kwargs.pop("confirm_promotion", date(2026, 11, 1))
+    preview = monthly_close.run_monthly_close(
+        movement_directory,
+        reference_path,
+        archive_directory,
+        reports,
+        task_board,
+        as_of_date=as_of,
+        **kwargs,
+    )
+    if not apply:
+        return preview
     return monthly_close.run_monthly_close(
         movement_directory,
         reference_path,
         archive_directory,
         reports,
         task_board,
-        as_of_date=date(2026, 12, 7),
+        as_of_date=as_of,
+        apply=True,
+        confirm_promotion=confirmation,
         **kwargs,
     )
 
@@ -377,8 +391,6 @@ def test_uses_today_when_as_of_date_is_omitted(
         paths[3],
         paths[4],
         paths[5],
-        apply=True,
-        confirm_promotion=date(2026, 11, 1),
     )
 
     assert result.competence == date(2026, 11, 1)
@@ -514,3 +526,43 @@ def test_apply_updates_reference_only_after_archive_and_candidate_validation(tmp
     assert result.archived_reference_workbook.read_bytes() == before
     assert read_reference_workbook(paths[2]).competence == date(2026, 12, 1)
     assert paths[5].is_file()
+
+
+
+def test_apply_rejects_changed_movement_input_after_preview(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    movement_file = paths[1]
+    monthly_close.run_monthly_close(
+        paths[0], paths[2], paths[3], paths[4], paths[5],
+        as_of_date=date(2026, 12, 7),
+    )
+    movement_file.write_bytes(movement_file.read_bytes() + b"changed")
+
+    with pytest.raises(ValueError, match="preview is stale"):
+        monthly_close.run_monthly_close(
+            paths[0], paths[2], paths[3], paths[4], paths[5],
+            as_of_date=date(2026, 12, 7), apply=True,
+            confirm_promotion=date(2026, 11, 1),
+        )
+
+    assert read_reference_workbook(paths[2]).competence == date(2026, 11, 1)
+    assert not paths[3].exists()
+
+
+def test_apply_rejects_changed_preview_candidate(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    result = monthly_close.run_monthly_close(
+        paths[0], paths[2], paths[3], paths[4], paths[5],
+        as_of_date=date(2026, 12, 7),
+    )
+    result.candidate_reference_workbook.write_bytes(b"tampered")
+
+    with pytest.raises(ValueError, match="preview is stale"):
+        monthly_close.run_monthly_close(
+            paths[0], paths[2], paths[3], paths[4], paths[5],
+            as_of_date=date(2026, 12, 7), apply=True,
+            confirm_promotion=date(2026, 11, 1),
+        )
+
+    assert read_reference_workbook(paths[2]).competence == date(2026, 11, 1)
+    assert not paths[3].exists()
