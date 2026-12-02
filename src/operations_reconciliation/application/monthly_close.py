@@ -181,7 +181,7 @@ def _write_preview_manifest(path: Path, payload: dict[str, object]) -> None:
         ) as temporary:
             temporary_path = Path(temporary.name)
             json.dump(payload, temporary, ensure_ascii=False, indent=2, sort_keys=True)
-            temporary.write("\\n")
+            temporary.write("\n")
             temporary.flush()
             os.fsync(temporary.fileno())
         os.replace(temporary_path, path)
