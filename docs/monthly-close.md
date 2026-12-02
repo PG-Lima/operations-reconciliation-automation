@@ -10,7 +10,7 @@ O projeto é educacional e deve ser executado com dados fictícios. O fluxo é m
 - O arquivo de referência ativa, cujo cabeçalho deve indicar essa mesma competência.
 - Uma pasta para a cópia arquivada da referência (usada somente com `--apply`).
 - Uma pasta para relatórios e candidatas.
-- Um caminho JSON para o quadro de tarefas simulado (lido/gravadо somente com `--apply`).
+- Um caminho JSON para o quadro de tarefas simulado (lido/gravado somente com `--apply`).
 
 Não use planilhas reais de empregadores ou clientes no projeto público. Mantenha dados de exemplo e artefatos gerados fora de qualquer diretório corporativo sincronizado.
 
