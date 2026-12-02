@@ -292,6 +292,23 @@ def run_monthly_close(
     output_root = Path(output_directory)
     task_board = Path(task_board_path)
 
+    output_resolved = output_root.resolve()
+    protected_directories = (
+        movement_root.resolve(),
+        active_reference.parent.resolve(),
+        archive_root.resolve(),
+        task_board.parent.resolve(),
+    )
+    if any(
+        output_resolved == directory
+        or output_resolved.is_relative_to(directory)
+        or directory.is_relative_to(output_resolved)
+        for directory in protected_directories
+    ):
+        raise ValueError(
+            "Monthly-close output directory must be separate from movement, reference, archive, and task-board directories."
+        )
+
     if not active_reference.exists() or not active_reference.is_file():
         raise FileNotFoundError(f"Active reference workbook does not exist: {active_reference}")
     if active_reference.suffix.casefold() != ".xlsx":
