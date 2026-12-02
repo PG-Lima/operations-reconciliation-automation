@@ -93,7 +93,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     close = subparsers.add_parser(
         "close-month",
-        help="Close the previous month and promote the next monthly reference.",
+        help="Preview the previous month close; apply requires explicit confirmation.",
     )
     close.add_argument(
         "--movement-dir",
@@ -187,7 +187,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
-    print("Monthly close applied successfully." if result.applied else "Monthly close preview completed successfully.")
+    status = (
+        "Monthly close applied successfully."
+        if result.applied
+        else "Monthly close preview completed successfully."
+    )
+    print(status)
     print(f"Competence closed: {result.competence:%Y-%m}")
     print(f"Cutoff date: {result.cutoff_date:%Y-%m-%d}")
     print(f"Candidate reference: {result.candidate_reference_workbook}")
