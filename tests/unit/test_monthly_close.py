@@ -764,3 +764,24 @@ def test_rejects_archive_directory_nested_inside_movement_directory(tmp_path: Pa
 
     assert paths[2].read_bytes() == original_reference
     assert not archive_directory.exists()
+
+
+def test_promote_candidate_handles_temporary_file_creation_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    candidate = tmp_path / "candidate.xlsx"
+    active_reference = tmp_path / "references" / "active.xlsx"
+    candidate.write_bytes(b"validated candidate")
+
+    monkeypatch.setattr(
+        monthly_close.tempfile,
+        "NamedTemporaryFile",
+        Mock(side_effect=OSError("promotion temporary unavailable")),
+    )
+
+    with pytest.raises(OSError, match="promotion temporary unavailable"):
+        monthly_close._promote_candidate(candidate, active_reference)
+
+    assert not active_reference.exists()
+    assert tuple(active_reference.parent.iterdir()) == ()
