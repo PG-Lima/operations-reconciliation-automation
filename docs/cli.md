@@ -54,11 +54,11 @@ operations-reconciliation close-month --movement-dir "data/movements" --referenc
 | `--apply` | Não | Solicita a aplicação efetiva: grava tarefas, arquiva a referência anterior e promove a candidata. |
 | `--confirm-promotion` | Com `--apply` | Confirma a competência exata em `YYYY-MM`; deve acompanhar `--apply`. |
 
-A prévia gera `reconciliation_YYYY-MM.xlsx` e `reference_candidate_YYYY-MM.xlsx` dentro de `--output-dir`. Para aplicar, revise os dois arquivos e execute novamente com `--apply --confirm-promotion YYYY-MM`. A candidata existente é relida e validada; se não corresponder aos dados atuais, a aplicação falha em vez de substituí-la silenciosamente. Use somente dados fictícios em diretórios isolados.
+A prévia gera `reconciliation_YYYY-MM.xlsx` e `reference_candidate_YYYY-MM.xlsx` dentro de `--output-dir`. Para aplicar, revise os dois arquivos e execute novamente com `--apply --confirm-promotion YYYY-MM`, mantendo a mesma data `--as-of`, os mesmos arquivos de entrada e o mesmo diretório de saída usados na prévia. Um manifesto registra hashes dos arquivos; se a entrada, o relatório ou a candidata mudar, a aplicação é bloqueada. Para uma nova prévia depois de uma alteração, use um diretório de saída limpo.
 
-Na aplicação, o sistema persiste tarefas simuladas, arquiva uma cópia byte a byte da referência anterior e promove a candidata validada. O comando continua manual; o repositório não configura o Windows Task Scheduler nem outro agendador.
+Os diretórios de movimentações, referência ativa, arquivamento, quadro JSON e saída precisam ser separados; não use diretórios iguais, aninhados ou compartilhados entre essas funções. Use somente dados fictícios em pastas isoladas.
 
-A execução é manual. O repositório não configura o Windows Task Scheduler nem outro agendador do sistema operacional. Consulte o [guia de fechamento mensal](monthly-close.md) para os pré-requisitos, a ordem completa e os limites de recuperação.
+Na aplicação, o sistema persiste tarefas simuladas, arquiva uma cópia byte a byte da referência anterior e promove a candidata validada. O comando é manual; o repositório não configura o Windows Task Scheduler nem outro agendador do sistema operacional. Consulte o [guia de fechamento mensal](monthly-close.md) para os pré-requisitos, a ordem completa e os limites de recuperação.
 
 ## Códigos de saída
 
