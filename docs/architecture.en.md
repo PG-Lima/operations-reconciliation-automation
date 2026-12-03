@@ -79,15 +79,25 @@ The `services/task_creation.py` service selects only rows classified as `Menor` 
 
 The Excel report is written before task-board simulation. Therefore, a failure while reading or updating the JSON file can end the run with an error even though the report has already been produced.
 
-## Monthly close and reference promotion
+## Monthly close with preview and explicit application
 
-The `application/monthly_close.py` function coordinates closing the month before the execution date. It requires the date to be on or after the first Monday of the following month. Movement selection reuses the discovery adapter, and the greatest actual release date in the competence defines the cutoff.
+The `application/monthly_close.py` function coordinates closing the competence immediately before the execution date. The command becomes eligible on the first Monday of the following month or later.
 
-The workflow reads the active reference, calculates the comparison, generates the report, builds the next reference from companies with released records, and writes a candidate in a temporary directory. The candidate is read back through the input adapter before any promotion. `Menor` companies are processed by the local board, the previous reference is archived byte-for-byte, and only then does the validated candidate replace the active path through `os.replace`.
+**Preview is the default behavior.** It calculates the reconciliation and writes the following files to the output directory:
 
-If execution is repeated after promotion, the application uses the archived workbook as its source reference, verifies that the active reference still matches the reconstructed result, and repeats idempotent steps without duplicating tasks. If a failure occurs before promotion, the active path retains the previous reference. The report may already exist and some tasks may have been created; board deduplication and archive validation make a retry possible.
+- `reconciliation_YYYY-MM.xlsx`: report for the closed competence.
+- `reference_candidate_YYYY-MM.xlsx`: proposed reference for the next competence.
+- `monthly_close_preview_YYYY-MM.json`: manifest containing the competence, execution date, and SHA-256 hashes for the source reference, movement workbook, report, and candidate.
 
-The workflow is intended for sequential local runs. It does not lock or coordinate concurrent monthly closes.
+Preview calculates eligible tasks in memory. It does not read or write the persistent task-board JSON, create the archive, or replace the active reference.
+
+To apply a reviewed preview, the CLI requires both `--apply` and `--confirm-promotion YYYY-MM`, with the exact competence being closed. Application must reuse the same `--as-of` date, input workbooks, and paths used for preview. The hashes and competence/execution date recorded in the manifest are checked; changes to reviewed artifacts or inputs block application. To generate a new preview after changing inputs, report, or candidate, use a clean output directory.
+
+The movement, active-reference, archive, task-board, and output directories must be separate and must not be nested within one another. This prevents reports, manifests, or archived copies from overwriting inputs or persistent state.
+
+During explicit application, the workflow first validates the persistent task-board state, archives a byte-for-byte copy of the previous reference, persists simulated tasks, and finally promotes the validated candidate through atomic replacement. If promotion fails after tasks have been written, a retry can reuse the archive and skip existing tasks. The active reference changes only at the promotion step.
+
+The workflow remains local and sequential. It does not coordinate concurrent closes or provide a distributed transaction across the JSON board, report, archive, and active reference. A failure can leave preview artifacts or tasks persisted before promotion; idempotent retries support recovery but do not replace backups or human review.
 
 ## Current implementation boundaries
 
