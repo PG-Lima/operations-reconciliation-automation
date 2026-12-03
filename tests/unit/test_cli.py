@@ -183,15 +183,22 @@ def _monthly_close_arguments(tmp_path: Path) -> list[str]:
     ]
 
 
-def _monthly_close_result(tmp_path: Path, *, already_promoted: bool = False):
+def _monthly_close_result(
+    tmp_path: Path,
+    *,
+    already_promoted: bool = False,
+    applied: bool = False,
+):
     return SimpleNamespace(
         competence=date(2026, 11, 1),
         cutoff_date=date(2026, 11, 28),
         archived_reference_workbook=tmp_path / "archive" / "reference_2026-11_archived.xlsx",
         active_reference_workbook=tmp_path / "reference.xlsx",
         report_workbook=tmp_path / "reports" / "reconciliation_2026-11.xlsx",
-        task_board_result=SimpleNamespace(created_tasks=2, skipped_existing=1),
+        candidate_reference_workbook=tmp_path / "reports" / "reference_candidate_2026-12.xlsx",
+        task_board_result=SimpleNamespace(eligible_companies=3, created_tasks=2, skipped_existing=1),
         reference_was_already_promoted=already_promoted,
+        applied=applied,
     )
 
 
@@ -213,12 +220,14 @@ def test_close_month_cli_runs_and_prints_monthly_result(
         output_directory=tmp_path / "reports",
         task_board_path=tmp_path / "local-state" / "tasks.json",
         as_of_date=date(2026, 12, 7),
+        apply=False,
+        confirm_promotion=None,
     )
     output = capsys.readouterr().out
-    assert "Monthly close completed successfully." in output
+    assert "Monthly close preview completed successfully." in output
     assert "Competence closed: 2026-11" in output
-    assert "Tasks created: 2" in output
-    assert "Existing tasks skipped: 1" in output
+    assert "Tasks planned: 3" in output
+    assert "No archive, task-board JSON, or active reference was changed." in output
 
 
 def test_close_month_cli_defaults_as_of_date_to_today(
@@ -237,11 +246,16 @@ def test_close_month_cli_reports_recovered_promotion(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    run = Mock(return_value=_monthly_close_result(tmp_path, already_promoted=True))
+    run = Mock(return_value=_monthly_close_result(tmp_path, already_promoted=True, applied=True))
     monkeypatch.setattr(cli, "run_monthly_close", run)
+    arguments = _monthly_close_arguments(tmp_path) + [
+        "--apply", "--confirm-promotion", "2026-11"
+    ]
 
-    assert cli.main(_monthly_close_arguments(tmp_path)) == 0
-    assert "Recovered an already-promoted monthly close." in capsys.readouterr().out
+    assert cli.main(arguments) == 0
+    output = capsys.readouterr().out
+    assert "Monthly close applied successfully." in output
+    assert "Recovered an already-promoted monthly close." in output
 
 
 @pytest.mark.parametrize(
@@ -277,4 +291,39 @@ def test_close_month_cli_rejects_invalid_as_of_date_before_execution(
 
     assert error.value.code == 2
     assert "Dates must use YYYY-MM-DD" in capsys.readouterr().err
+    run.assert_not_called()
+
+
+
+def test_close_month_cli_passes_apply_and_confirmation(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    run = Mock(return_value=_monthly_close_result(tmp_path, applied=True))
+    monkeypatch.setattr(cli, "run_monthly_close", run)
+    arguments = _monthly_close_arguments(tmp_path) + [
+        "--apply", "--confirm-promotion", "2026-11"
+    ]
+
+    assert cli.main(arguments) == 0
+    assert run.call_args.kwargs["apply"] is True
+    assert run.call_args.kwargs["confirm_promotion"] == date(2026, 11, 1)
+
+
+def test_close_month_cli_confirmation_requires_valid_month(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run = Mock()
+    monkeypatch.setattr(cli, "run_monthly_close", run)
+    arguments = _monthly_close_arguments(tmp_path) + [
+        "--apply", "--confirm-promotion", "2026-13"
+    ]
+
+    with pytest.raises(SystemExit) as error:
+        cli.main(arguments)
+
+    assert error.value.code == 2
+    assert "valid YYYY-MM month" in capsys.readouterr().err
     run.assert_not_called()

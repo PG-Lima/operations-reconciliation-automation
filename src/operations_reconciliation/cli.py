@@ -93,7 +93,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     close = subparsers.add_parser(
         "close-month",
-        help="Close the previous month and promote the next monthly reference.",
+        help="Preview the previous month close; apply requires explicit confirmation.",
     )
     close.add_argument(
         "--movement-dir",
@@ -130,6 +130,17 @@ def _build_parser() -> argparse.ArgumentParser:
         type=_parse_date,
         metavar="YYYY-MM-DD",
         help="Execution date override for deterministic runs (defaults to today).",
+    )
+    close.add_argument(
+        "--apply",
+        action="store_true",
+        help="Persist simulated tasks, archive the current reference, and promote the candidate.",
+    )
+    close.add_argument(
+        "--confirm-promotion",
+        type=_parse_competence,
+        metavar="YYYY-MM",
+        help="Required with --apply: explicitly confirm the exact competence being closed.",
     )
     return parser
 
@@ -169,19 +180,32 @@ def main(argv: Sequence[str] | None = None) -> int:
             output_directory=args.output_dir,
             task_board_path=args.task_board,
             as_of_date=args.as_of,
+            apply=args.apply,
+            confirm_promotion=args.confirm_promotion,
         )
     except (OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
-    print("Monthly close completed successfully.")
+    status = (
+        "Monthly close applied successfully."
+        if result.applied
+        else "Monthly close preview completed successfully."
+    )
+    print(status)
     print(f"Competence closed: {result.competence:%Y-%m}")
     print(f"Cutoff date: {result.cutoff_date:%Y-%m-%d}")
-    print(f"Archived reference: {result.archived_reference_workbook}")
-    print(f"Active next reference: {result.active_reference_workbook}")
+    print(f"Candidate reference: {result.candidate_reference_workbook}")
     print(f"Report: {result.report_workbook}")
-    print(f"Tasks created: {result.task_board_result.created_tasks}")
-    print(f"Existing tasks skipped: {result.task_board_result.skipped_existing}")
-    if result.reference_was_already_promoted:
-        print("Recovered an already-promoted monthly close.")
+    print(f"Tasks planned: {result.task_board_result.eligible_companies}")
+    if result.applied:
+        print(f"Archived reference: {result.archived_reference_workbook}")
+        print(f"Active next reference: {result.active_reference_workbook}")
+        print(f"Tasks created: {result.task_board_result.created_tasks}")
+        print(f"Existing tasks skipped: {result.task_board_result.skipped_existing}")
+        if result.reference_was_already_promoted:
+            print("Recovered an already-promoted monthly close.")
+    else:
+        print("No archive, task-board JSON, or active reference was changed.")
+        print("Review the candidate workbook before applying with --apply --confirm-promotion YYYY-MM.")
     return 0

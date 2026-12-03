@@ -1,26 +1,26 @@
 # Fechamento mensal
 
-O subcomando `close-month` fecha localmente a competência anterior à data de execução e promove uma nova referência mensal após validar o resultado. O processo é manual: o repositório não instala nem agenda uma tarefa do Windows Task Scheduler, cron ou outro agendador.
+O subcomando `close-month` calcula o fechamento da competência anterior e prepara uma nova referência mensal. **Por padrão, ele executa somente uma prévia**: gera o relatório e uma planilha candidata, sem arquivar a referência ativa, promover a candidata ou gravar tarefas no JSON local.
+
+O projeto é educacional e deve ser executado com dados fictícios. O fluxo é manual; o repositório não instala nem agenda uma tarefa do Windows Task Scheduler, cron ou outro agendador.
 
 ## Pré-requisitos
 
-- Uma planilha de movimentações da competência que será fechada.
-- O caminho do arquivo de referência ativo, cujo cabeçalho deve indicar essa mesma competência.
-- Uma pasta de arquivamento para a cópia imutável da referência anterior.
-- Uma pasta de relatórios.
-- Um arquivo JSON local para o quadro de tarefas simulado.
+- Uma planilha fictícia de movimentações da competência que será fechada.
+- O arquivo de referência ativa, cujo cabeçalho deve indicar essa mesma competência.
+- Uma pasta para a cópia arquivada da referência (usada somente com `--apply`).
+- Uma pasta para relatórios e candidatas.
+- Um caminho JSON para o quadro de tarefas simulado (lido/gravado somente com `--apply`).
 
-Use somente dados fictícios no projeto público. A referência ativa, o relatório, o arquivo arquivado e o JSON podem conter nomes de empresas e quantidades operacionais. Mantenha-os em locais apropriados e fora do Git.
+Não use planilhas reais de empregadores ou clientes no projeto público. Mantenha dados de exemplo e artefatos gerados fora de qualquer diretório corporativo sincronizado.
 
 ## Elegibilidade e competência
 
-A competência fechada é o mês imediatamente anterior à data de execução. O comando só é elegível na primeira segunda-feira do mês seguinte ou depois dela. Se a execução prevista não ocorrer, a execução manual posterior no mesmo mês continua permitida.
+A competência fechada é o mês imediatamente anterior à data de execução. O comando só é elegível na primeira segunda-feira do mês seguinte ou depois dela.
 
-O argumento opcional `--as-of` permite informar uma data de execução para testes e recuperação controlada. Quando omitido, a aplicação usa a data local atual.
+O argumento opcional `--as-of` permite informar uma data para testes determinísticos. Quando omitido, a aplicação usa a data local atual. Exemplo: com `--as-of 2026-12-07`, a competência fechada é novembro de 2026.
 
-Exemplo: com `--as-of 2026-12-07`, a competência fechada é novembro de 2026. Uma execução em 6 de dezembro ainda não é elegível; em 7 de dezembro ou depois, é.
-
-## Executar o fechamento
+## Prévia padrão
 
 No PowerShell, com o ambiente virtual ativo e o pacote instalado:
 
@@ -28,46 +28,42 @@ No PowerShell, com o ambiente virtual ativo e o pacote instalado:
 operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json" --as-of 2026-12-07
 ```
 
-Argumentos:
+A prévia gera:
 
-| Argumento | Obrigatório | Descrição |
-|---|---|---|
-| `--movement-dir` | Sim | Pasta local com as planilhas de movimentação. |
-| `--reference` | Sim | Caminho do arquivo Excel que representa a referência ativa. |
-| `--archive-dir` | Sim | Pasta que receberá a cópia arquivada da referência anterior. |
-| `--output-dir` | Sim | Pasta do relatório de conciliação da competência fechada. |
-| `--task-board` | Sim | JSON persistente usado para criar tarefas simuladas sem duplicação. |
-| `--as-of` | Não | Data de execução no formato `YYYY-MM-DD`; quando omitida, usa a data atual. |
+- `reports/reconciliation_2026-11.xlsx`: relatório da comparação.
+- `reports/reference_candidate_2026-12.xlsx`: nova referência candidata para inspeção.
 
-O relatório recebe o nome `reconciliation_YYYY-MM.xlsx`. O arquivo arquivado recebe o nome baseado no arquivo ativo e na competência fechada, por exemplo `active-reference_2026-11_archived.xlsx`.
+A prévia não grava no caminho `--task-board`, não cria o arquivo de arquivamento e não substitui o caminho `--reference`. Ela calcula as tarefas elegíveis em memória e informa quantas seriam planejadas.
+
+## Aplicação explícita
+
+Depois de abrir e revisar o relatório e a referência candidata, a aplicação pode ser solicitada de forma explícita:
+
+```powershell
+operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json" --as-of 2026-12-07 --apply --confirm-promotion 2026-11
+```
+
+`--apply` é obrigatório para gravar tarefas simuladas, arquivar a referência anterior e promover a candidata para o caminho informado em `--reference`. `--confirm-promotion` também é obrigatório e deve repetir exatamente a competência que será fechada, no formato `YYYY-MM`. Uma confirmação diferente ou ausente interrompe a operação antes de processar os arquivos.
+
+Mesmo no modo aplicado, use somente uma cópia fictícia e isolada dos arquivos. Não aponte o comando para pastas reais, compartilhadas ou sincronizadas.
 
 ## Como a nova referência é construída
 
-O arquivo de movimentações é selecionado pelas regras de descoberta existentes: maior Data da Liberação na competência; data de modificação do arquivo apenas como desempate. A maior Data da Liberação real define a data de corte, sem exigir movimentação no último dia do calendário.
+O arquivo de movimentações é selecionado pelas regras de descoberta existentes. A maior Data da Liberação real na competência define a data de corte.
 
-A nova referência contém somente empresas com pelo menos um registro `LIBERADO` na competência fechada. Para cada empresa:
+A nova referência contém somente empresas com pelo menos um registro `LIBERADO` na competência fechada. Para cada empresa, a quantidade esperada da próxima competência passa a ser o total efetivamente liberado e os dias previstos passam a ser os dias únicos observados. Empresas sem movimentação são removidas; empresas novas com movimentação são incluídas.
 
-- A quantidade esperada da próxima competência é o total efetivamente liberado.
-- Os dias previstos da próxima competência são os dias únicos de liberação observados.
-- Empresas que constavam na referência anterior, mas não tiveram movimentação, são removidas.
-- Empresas novas com movimentação são incluídas.
+## Ordem das etapas e limites
 
-## Ordem das etapas e segurança da promoção
+1. Validar a data e ler a referência ativa.
+2. Descobrir e ler as movimentações da competência fechada.
+3. Calcular a comparação e gerar o relatório.
+4. Construir a referência candidata e relê-la para validar competência, empresas, quantidades e dias.
+5. Na prévia, parar aqui e calcular as tarefas somente em memória.
+6. Com `--apply`, gravar as tarefas simuladas, arquivar a referência anterior e substituir atomicamente o caminho ativo pela candidata validada.
 
-1. Validar a data de execução e a referência ativa.
-2. Descobrir e ler a planilha de movimentações da competência fechada.
-3. Definir o corte pela maior data real de liberação e calcular a comparação.
-4. Gerar o relatório Excel.
-5. Construir a referência da competência seguinte em um arquivo temporário.
-6. Ler novamente a candidata e validar competência, empresas, quantidades e dias.
-7. Processar as empresas `Menor` no quadro local. A chave empresa normalizada + competência torna a repetição idempotente.
-8. Arquivar uma cópia byte a byte da referência anterior.
-9. Substituir atomicamente o caminho da referência ativa pela candidata validada.
+O arquivamento é uma cópia byte a byte e tentativas repetidas verificam se o arquivo já existente corresponde à referência original. A promoção é atômica no mesmo sistema de arquivos, mas isso não substitui a revisão humana, o isolamento dos arquivos ou um backup independente.
 
-A referência ativa só é promovida depois das etapas anteriores. Se a criação de tarefas, a validação da candidata ou o arquivamento falhar, o arquivo ativo permanece na versão anterior. O relatório pode já ter sido produzido e algumas tarefas podem já existir; a próxima execução ignora tarefas existentes e pode continuar o fechamento.
+## Limitações
 
-Se o processo for repetido depois da promoção, a referência antiga é recuperada do arquivo arquivado. A aplicação valida que a referência ativa ainda corresponde ao resultado reconstruído antes de repetir a promoção. Se a referência ativa tiver sido modificada depois do fechamento, a repetição é interrompida em vez de sobrescrevê-la silenciosamente.
-
-## Limites
-
-O fluxo é local e sequencial. Não há integração com Monday.com, criação de tarefas externas, agendamento automático, coordenação de múltiplas execuções concorrentes ou transação distribuída entre relatório, JSON e Excel. O arquivo arquivado não substitui um backup externo.
+O fluxo é local e sequencial. Não há integração com Monday.com, criação de tarefas externas, agendamento automático nem coordenação de execuções concorrentes. O quadro de tarefas é apenas uma simulação JSON.

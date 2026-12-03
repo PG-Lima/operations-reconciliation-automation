@@ -37,7 +37,7 @@ Input directories and workbooks must exist and satisfy the [Excel contracts](lea
 
 ## Run the monthly close
 
-The command closes the competence before the execution date. It can run only on the first Monday of the following month or later. When `--as-of` is omitted, the application uses the current local date.
+The command closes the competence before the execution date and can run only on the first Monday of the following month or later. When `--as-of` is omitted, the application uses the current local date. **Preview mode is the default and does not change the active reference, archive, or task-board JSON.**
 
 ```powershell
 operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json" --as-of 2026-12-07
@@ -47,22 +47,26 @@ operations-reconciliation close-month --movement-dir "data/movements" --referenc
 |---|---|---|
 | `--movement-dir` | Yes | Local folder containing movement workbooks. |
 | `--reference` | Yes | Active reference Excel workbook for the competence being closed. |
-| `--archive-dir` | Yes | Folder for the archived previous reference. |
-| `--output-dir` | Yes | Folder for the report for the closed competence. |
-| `--task-board` | Yes | Persistent JSON file for task simulation and idempotent retries. |
+| `--archive-dir` | Yes | Folder for the archived previous reference; used only with `--apply`. |
+| `--output-dir` | Yes | Folder for the report and candidate reference. |
+| `--task-board` | Yes | JSON path for the simulated board; written only with `--apply`. |
 | `--as-of` | No | Execution date in `YYYY-MM-DD` format; defaults to the current date. |
+| `--apply` | No | Requests effective application: persist tasks, archive the previous reference, and promote the candidate. |
+| `--confirm-promotion` | With `--apply` | Confirms the exact competence in `YYYY-MM`; must accompany `--apply`. |
 
-The close generates a report named `reconciliation_YYYY-MM.xlsx`. The active reference is replaced only after the report and tasks have been processed, the candidate reference has been read back and validated, and the previous version has been archived. A retry after failure reuses the archived workbook and skips tasks already created.
+Preview creates `reconciliation_YYYY-MM.xlsx` and `reference_candidate_YYYY-MM.xlsx` under `--output-dir`. To apply, review both files and rerun with `--apply --confirm-promotion YYYY-MM`, keeping the same `--as-of` date, input files, and output directory used for the preview. A manifest records file hashes; if an input, report, or candidate changes, application is blocked. For a new preview after changing inputs, use a clean output directory.
 
-Execution is manual. The repository does not configure Windows Task Scheduler or another operating-system scheduler. See the [monthly close guide](monthly-close.en.md) for prerequisites, full execution order, and recovery limitations.
+The movement, active-reference, archive, task-board, and output directories must be separate; do not reuse or nest directories across these roles. Use synthetic data only in isolated folders.
+
+When applied, the workflow persists simulated tasks, archives a byte-for-byte copy of the previous reference, and promotes the validated candidate. The command is manual; the repository does not configure Windows Task Scheduler or another operating-system scheduler. See the [monthly close guide](monthly-close.en.md) for prerequisites, full execution order, and recovery limitations.
 
 ## Exit codes
 
-- `0`: command completed. For reconciliation, the report was generated; for monthly close, the next reference was promoted.
-- `1`: execution failure, including a missing/invalid source, a close date that is not yet eligible, invalid task-board JSON, or archive/promotion failure. The report may already exist and tasks may already have been created if a later step fails.
+- `0`: command completed. Monthly-close output identifies whether a preview or an application completed.
+- `1`: execution failure, including a missing/invalid source, a close date that is not yet eligible, a stale candidate, invalid task-board JSON, or archive/promotion failure. A preview may already have generated a report or candidate before a later failure.
 - `2`: missing or invalid arguments handled by argparse.
 
-The CLI does not create sample data, schedule runs, access remote services, or create tasks on external boards. The `close-month` subcommand updates only the supplied active reference path, and only after the previous steps have been archived and validated.
+The CLI does not create sample data, schedule runs, access remote services, or create tasks on external boards. In the default monthly-close preview, the active reference, archive, and task-board JSON are not changed. Only explicit use of `--apply` can modify the supplied output paths, after the exact competence is confirmed. Never run this command against employer production data or directories.
 
 ## Verification
 

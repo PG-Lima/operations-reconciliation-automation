@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import tempfile
 from dataclasses import dataclass
@@ -44,6 +46,28 @@ class MonthlyCloseResult:
     next_reference: ReferenceWorkbook
     task_board_result: TaskBoardSimulationResult
     reference_was_already_promoted: bool
+    candidate_reference_workbook: Path
+    applied: bool
+
+
+class _PreviewTaskBoard:
+    """Collect planned tasks in memory without reading or writing persistent state."""
+
+    def __init__(self) -> None:
+        self._identities: set[tuple[str, str]] = set()
+
+    def create_task(
+        self,
+        title: str,
+        *,
+        company_key: str,
+        competence: date,
+    ) -> bool:
+        identity = (company_key, competence.strftime("%Y-%m"))
+        if identity in self._identities:
+            return False
+        self._identities.add(identity)
+        return True
 
 
 def first_monday(year: int, month: int) -> date:
@@ -129,6 +153,106 @@ def _validate_candidate(
     return candidate
 
 
+def _sha256(path: Path) -> str:
+    """Return the SHA-256 digest of a file without loading it all into memory."""
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _preview_manifest_path(output_directory: Path, competence: date) -> Path:
+    return output_directory / f"monthly_close_preview_{competence:%Y-%m}.json"
+
+
+def _write_preview_manifest(path: Path, payload: dict[str, object]) -> None:
+    """Persist preview provenance atomically beside its reviewed artifacts."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            json.dump(payload, temporary, ensure_ascii=False, indent=2, sort_keys=True)
+            temporary.write("\n")
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        os.replace(temporary_path, path)
+    except OSError:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        raise
+
+
+def _validate_preview_manifest(
+    manifest_path: Path,
+    *,
+    competence: date,
+    execution_date: date,
+    source_reference: Path,
+    movement_workbook: Path,
+    report_workbook: Path,
+    candidate_workbook: Path,
+) -> None:
+    """Require the exact unchanged preview generated from the current input files."""
+    if not manifest_path.is_file():
+        raise ValueError(
+            "No monthly-close preview manifest was found. Run the preview first, review "
+            "its report and candidate workbook, then apply with the same inputs and date."
+        )
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"Could not read monthly-close preview manifest: {error}") from error
+
+    expected = {
+        "schema_version": 1,
+        "competence": competence.strftime("%Y-%m"),
+        "execution_date": execution_date.isoformat(),
+        "source_reference_sha256": _sha256(source_reference),
+        "movement_workbook_sha256": _sha256(movement_workbook),
+        "report_sha256": _sha256(report_workbook),
+        "candidate_reference_sha256": _sha256(candidate_workbook),
+    }
+    if not isinstance(payload, dict) or payload != expected:
+        raise ValueError(
+            "The monthly-close preview is stale or one of its reviewed files has changed. "
+            "Create a fresh preview in a clean output directory before applying."
+        )
+
+
+def _promote_candidate(candidate_path: Path, active_reference: Path) -> None:
+    """Atomically copy a validated candidate over the active reference."""
+    active_reference.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=active_reference.parent,
+            prefix=f".{active_reference.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            with candidate_path.open("rb") as source_stream:
+                copyfileobj(source_stream, temporary)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+
+        os.replace(temporary_path, active_reference)
+    except OSError:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        raise
+
+
 def run_monthly_close(
     movement_directory: Path,
     reference_path: Path,
@@ -137,17 +261,25 @@ def run_monthly_close(
     task_board_path: Path,
     *,
     as_of_date: date | None = None,
+    apply: bool = False,
+    confirm_promotion: date | None = None,
 ) -> MonthlyCloseResult:
-    """Close the previous month and promote a validated next reference.
+    """Preview the previous month's close, or apply it after explicit confirmation.
 
-    The close becomes eligible on the first Monday of the new month. A later execution
-    date is accepted, so an unavailable scheduled run can be recovered on the next run.
-    The active reference is replaced only after the report, task simulation, candidate
-    workbook validation, and archive copy have succeeded.
+    A normal run writes only a report and candidate reference under the output directory.
+    It never changes the active reference, archive, or persistent task-board JSON. Applying
+    the close requires both apply=True and confirmation of the exact competence.
     """
     execution_date = date.today() if as_of_date is None else as_of_date
     competence = previous_competence(execution_date)
     next_competence = date(execution_date.year, execution_date.month, 1)
+    if apply and confirm_promotion != competence:
+        raise ValueError(
+            f"Applying the close requires confirmation for competence {competence:%Y-%m}."
+        )
+    if not apply and confirm_promotion is not None:
+        raise ValueError("Promotion confirmation can only be used together with apply=True.")
+
     eligible_date = first_monday(execution_date.year, execution_date.month)
     if execution_date < eligible_date:
         raise ValueError(
@@ -166,6 +298,34 @@ def run_monthly_close(
         raise ValueError("Active reference workbook must use the .xlsx extension.")
     if task_board.suffix.casefold() != ".json":
         raise ValueError("Task-board storage path must use the .json extension.")
+
+    output_resolved = output_root.resolve()
+    named_directories = (
+        ("movement", movement_root.resolve()),
+        ("reference", active_reference.parent.resolve()),
+        ("archive", archive_root.resolve()),
+        ("task-board", task_board.parent.resolve()),
+    )
+    for index, (left_name, left_path) in enumerate(named_directories):
+        for right_name, right_path in named_directories[index + 1 :]:
+            if (
+                left_path == right_path
+                or left_path.is_relative_to(right_path)
+                or right_path.is_relative_to(left_path)
+            ):
+                raise ValueError(
+                    f"Monthly-close {left_name} and {right_name} directories must be separate."
+                )
+
+    for directory_name, directory in named_directories:
+        if (
+            output_resolved == directory
+            or output_resolved.is_relative_to(directory)
+            or directory.is_relative_to(output_resolved)
+        ):
+            raise ValueError(
+                f"Monthly-close output directory must be separate from {directory_name} directories."
+            )
 
     archived_reference = _archive_path(active_reference, competence, archive_root)
     if archived_reference.resolve() == active_reference.resolve():
@@ -213,6 +373,8 @@ def run_monthly_close(
     )
 
     report_path = output_root / f"reconciliation_{competence:%Y-%m}.xlsx"
+    candidate_output_path = output_root / f"reference_candidate_{next_competence:%Y-%m}.xlsx"
+    manifest_path = _preview_manifest_path(output_root, competence)
     protected_paths = {
         movement_workbook.resolve(),
         source_reference_path.resolve(),
@@ -220,30 +382,78 @@ def run_monthly_close(
         archived_reference.resolve(),
         task_board.resolve(),
     }
-    if report_path.resolve() in protected_paths:
-        raise ValueError("Monthly report path must not overwrite an input, reference, archive, or task board.")
+    generated_paths = {
+        report_path.resolve(),
+        candidate_output_path.resolve(),
+        manifest_path.resolve(),
+    }
+    if generated_paths.intersection(protected_paths):
+        raise ValueError(
+            "Monthly report, candidate, and manifest paths must not overwrite an input, reference, archive, or task board."
+        )
 
-    report_workbook = write_comparison_report(comparison, report_path)
     next_reference = build_next_reference(comparison, next_competence)
-
-    active_reference.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(
-        prefix=".monthly-close-",
-        dir=active_reference.parent,
-    ) as temporary_directory:
-        candidate_path = Path(temporary_directory) / "next-reference.xlsx"
-        write_reference_workbook(next_reference, candidate_path)
-        validated_candidate = _validate_candidate(candidate_path, next_reference)
-        if already_promoted and not _same_reference(active_reference_data, validated_candidate):
-            raise ValueError(
-                "Active reference no longer matches the previously promoted monthly close."
+    if apply:
+        _validate_preview_manifest(
+            manifest_path,
+            competence=competence,
+            execution_date=execution_date,
+            source_reference=source_reference_path,
+            movement_workbook=movement_workbook,
+            report_workbook=report_path,
+            candidate_workbook=candidate_output_path,
+        )
+        validated_candidate = _validate_candidate(candidate_output_path, next_reference)
+        report_workbook = report_path
+    else:
+        if manifest_path.exists():
+            _validate_preview_manifest(
+                manifest_path,
+                competence=competence,
+                execution_date=execution_date,
+                source_reference=source_reference_path,
+                movement_workbook=movement_workbook,
+                report_workbook=report_path,
+                candidate_workbook=candidate_output_path,
+            )
+            validated_candidate = _validate_candidate(candidate_output_path, next_reference)
+            report_workbook = report_path
+        else:
+            if report_path.exists() or candidate_output_path.exists():
+                raise ValueError(
+                    "Monthly-close output files exist without a valid preview manifest. "
+                    "Use a clean output directory to create a new preview."
+                )
+            report_workbook = write_comparison_report(comparison, report_path)
+            write_reference_workbook(next_reference, candidate_output_path)
+            validated_candidate = _validate_candidate(candidate_output_path, next_reference)
+            _write_preview_manifest(
+                manifest_path,
+                {
+                    "schema_version": 1,
+                    "competence": competence.strftime("%Y-%m"),
+                    "execution_date": execution_date.isoformat(),
+                    "source_reference_sha256": _sha256(source_reference_path),
+                    "movement_workbook_sha256": _sha256(movement_workbook),
+                    "report_sha256": _sha256(report_workbook),
+                    "candidate_reference_sha256": _sha256(candidate_output_path),
+                },
             )
 
-        board = LocalTaskBoard(task_board)
-        task_result = create_underpaid_tasks(comparison, competence, board)
+    if already_promoted and not _same_reference(active_reference_data, validated_candidate):
+        raise ValueError(
+            "Active reference no longer matches the previously promoted monthly close."
+        )
 
+    if apply:
+        board = LocalTaskBoard(task_board)
+        # Validate persistent task-board state before creating an archive or new tasks.
+        board.list_titles()
         _ensure_archive(source_reference_path, archived_reference)
-        os.replace(candidate_path, active_reference)
+        task_result = create_underpaid_tasks(comparison, competence, board)
+        _promote_candidate(candidate_output_path, active_reference)
+    else:
+        task_result = create_underpaid_tasks(comparison, competence, _PreviewTaskBoard())
 
     return MonthlyCloseResult(
         competence=competence,
@@ -258,4 +468,6 @@ def run_monthly_close(
         next_reference=validated_candidate,
         task_board_result=task_result,
         reference_was_already_promoted=already_promoted,
+        candidate_reference_workbook=candidate_output_path,
+        applied=apply,
     )
