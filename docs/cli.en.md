@@ -54,11 +54,11 @@ operations-reconciliation close-month --movement-dir "data/movements" --referenc
 | `--apply` | No | Requests effective application: persist tasks, archive the previous reference, and promote the candidate. |
 | `--confirm-promotion` | With `--apply` | Confirms the exact competence in `YYYY-MM`; must accompany `--apply`. |
 
-Preview creates `reconciliation_YYYY-MM.xlsx` and `reference_candidate_YYYY-MM.xlsx` under `--output-dir`. To apply, review both files and rerun with `--apply --confirm-promotion YYYY-MM`. The existing candidate is read back and validated; if it no longer matches the current data, application stops rather than silently replacing it. Use synthetic data only in isolated directories.
+Preview creates `reconciliation_YYYY-MM.xlsx` and `reference_candidate_YYYY-MM.xlsx` under `--output-dir`. To apply, review both files and rerun with `--apply --confirm-promotion YYYY-MM`, keeping the same `--as-of` date, input files, and output directory used for the preview. A manifest records file hashes; if an input, report, or candidate changes, application is blocked. For a new preview after changing inputs, use a clean output directory.
 
-When applied, the workflow persists simulated tasks, archives a byte-for-byte copy of the previous reference, and promotes the validated candidate. The command remains manual; the repository does not configure Windows Task Scheduler or another operating-system scheduler.
+The movement, active-reference, archive, task-board, and output directories must be separate; do not reuse or nest directories across these roles. Use synthetic data only in isolated folders.
 
-Execution is manual. The repository does not configure Windows Task Scheduler or another operating-system scheduler. See the [monthly close guide](monthly-close.en.md) for prerequisites, full execution order, and recovery limitations.
+When applied, the workflow persists simulated tasks, archives a byte-for-byte copy of the previous reference, and promotes the validated candidate. The command is manual; the repository does not configure Windows Task Scheduler or another operating-system scheduler. See the [monthly close guide](monthly-close.en.md) for prerequisites, full execution order, and recovery limitations.
 
 ## Exit codes
 
