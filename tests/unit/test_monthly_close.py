@@ -178,7 +178,7 @@ def test_rejects_report_path_that_would_overwrite_movement_workbook(tmp_path: Pa
     )
     before = reference_path.read_bytes()
 
-    with pytest.raises(ValueError, match="must not overwrite"):
+    with pytest.raises(ValueError, match="output directory must be separate"):
         _run(paths)
 
     assert reference_path.read_bytes() == before
@@ -668,3 +668,14 @@ def test_preview_task_board_deduplicates_in_memory() -> None:
 
     assert board.create_task("ACME - 2026-11", company_key="acme", competence=competence)
     assert not board.create_task("ACME - 2026-11", company_key="acme", competence=competence)
+
+
+
+def test_sha256_reads_file_and_returns_standard_digest(tmp_path: Path) -> None:
+    import hashlib
+
+    source = tmp_path / "large-input.bin"
+    payload = b"operations-reconciliation" * 100_000
+    source.write_bytes(payload)
+
+    assert monthly_close._sha256(source) == hashlib.sha256(payload).hexdigest()
