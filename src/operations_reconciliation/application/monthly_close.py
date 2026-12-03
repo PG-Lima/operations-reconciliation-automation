@@ -292,6 +292,13 @@ def run_monthly_close(
     output_root = Path(output_directory)
     task_board = Path(task_board_path)
 
+    if not active_reference.exists() or not active_reference.is_file():
+        raise FileNotFoundError(f"Active reference workbook does not exist: {active_reference}")
+    if active_reference.suffix.casefold() != ".xlsx":
+        raise ValueError("Active reference workbook must use the .xlsx extension.")
+    if task_board.suffix.casefold() != ".json":
+        raise ValueError("Task-board storage path must use the .json extension.")
+
     output_resolved = output_root.resolve()
     protected_directories = (
         movement_root.resolve(),
@@ -308,13 +315,6 @@ def run_monthly_close(
         raise ValueError(
             "Monthly-close output directory must be separate from movement, reference, archive, and task-board directories."
         )
-
-    if not active_reference.exists() or not active_reference.is_file():
-        raise FileNotFoundError(f"Active reference workbook does not exist: {active_reference}")
-    if active_reference.suffix.casefold() != ".xlsx":
-        raise ValueError("Active reference workbook must use the .xlsx extension.")
-    if task_board.suffix.casefold() != ".json":
-        raise ValueError("Task-board storage path must use the .json extension.")
 
     archived_reference = _archive_path(active_reference, competence, archive_root)
     if archived_reference.resolve() == active_reference.resolve():
