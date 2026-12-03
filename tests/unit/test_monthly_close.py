@@ -744,3 +744,23 @@ def test_rejects_manifest_path_that_would_overwrite_active_reference(
 
     assert paths[2].read_bytes() == before
     assert not paths[3].exists()
+
+
+
+def test_rejects_archive_directory_nested_inside_movement_directory(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    archive_directory = paths[0] / "archive"
+    original_reference = paths[2].read_bytes()
+
+    with pytest.raises(ValueError, match="movement and archive directories must be separate"):
+        monthly_close.run_monthly_close(
+            paths[0],
+            paths[2],
+            archive_directory,
+            paths[4],
+            paths[5],
+            as_of_date=date(2026, 12, 7),
+        )
+
+    assert paths[2].read_bytes() == original_reference
+    assert not archive_directory.exists()
