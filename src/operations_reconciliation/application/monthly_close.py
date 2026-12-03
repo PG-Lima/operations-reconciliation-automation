@@ -300,21 +300,32 @@ def run_monthly_close(
         raise ValueError("Task-board storage path must use the .json extension.")
 
     output_resolved = output_root.resolve()
-    protected_directories = (
-        movement_root.resolve(),
-        active_reference.parent.resolve(),
-        archive_root.resolve(),
-        task_board.parent.resolve(),
+    named_directories = (
+        ("movement", movement_root.resolve()),
+        ("reference", active_reference.parent.resolve()),
+        ("archive", archive_root.resolve()),
+        ("task-board", task_board.parent.resolve()),
     )
-    if any(
-        output_resolved == directory
-        or output_resolved.is_relative_to(directory)
-        or directory.is_relative_to(output_resolved)
-        for directory in protected_directories
-    ):
-        raise ValueError(
-            "Monthly-close output directory must be separate from movement, reference, archive, and task-board directories."
-        )
+    for index, (left_name, left_path) in enumerate(named_directories):
+        for right_name, right_path in named_directories[index + 1 :]:
+            if (
+                left_path == right_path
+                or left_path.is_relative_to(right_path)
+                or right_path.is_relative_to(left_path)
+            ):
+                raise ValueError(
+                    f"Monthly-close {left_name} and {right_name} directories must be separate."
+                )
+
+    for directory_name, directory in named_directories:
+        if (
+            output_resolved == directory
+            or output_resolved.is_relative_to(directory)
+            or directory.is_relative_to(output_resolved)
+        ):
+            raise ValueError(
+                f"Monthly-close output directory must be separate from {directory_name} directories."
+            )
 
     archived_reference = _archive_path(active_reference, competence, archive_root)
     if archived_reference.resolve() == active_reference.resolve():
