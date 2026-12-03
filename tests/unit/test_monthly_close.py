@@ -679,3 +679,68 @@ def test_sha256_reads_file_and_returns_standard_digest(tmp_path: Path) -> None:
     source.write_bytes(payload)
 
     assert monthly_close._sha256(source) == hashlib.sha256(payload).hexdigest()
+
+
+
+def test_repeated_preview_reuses_the_same_unchanged_artifacts(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    first = monthly_close.run_monthly_close(
+        paths[0], paths[2], paths[3], paths[4], paths[5],
+        as_of_date=date(2026, 12, 7),
+    )
+    report_before = first.report_workbook.read_bytes()
+    candidate_before = first.candidate_reference_workbook.read_bytes()
+    manifest = monthly_close._preview_manifest_path(paths[4], date(2026, 11, 1))
+    manifest_before = manifest.read_bytes()
+
+    second = monthly_close.run_monthly_close(
+        paths[0], paths[2], paths[3], paths[4], paths[5],
+        as_of_date=date(2026, 12, 7),
+    )
+
+    assert second.applied is False
+    assert second.report_workbook.read_bytes() == report_before
+    assert second.candidate_reference_workbook.read_bytes() == candidate_before
+    assert manifest.read_bytes() == manifest_before
+    assert not paths[3].exists()
+    assert not paths[5].exists()
+
+
+def test_rejects_output_directory_that_contains_reference_parent(tmp_path: Path) -> None:
+    paths = _inputs(tmp_path)
+    before = paths[2].read_bytes()
+
+    with pytest.raises(ValueError, match="output directory must be separate"):
+        monthly_close.run_monthly_close(
+            paths[0],
+            paths[2],
+            paths[3],
+            tmp_path,
+            paths[5],
+            as_of_date=date(2026, 12, 7),
+        )
+
+    assert paths[2].read_bytes() == before
+    assert not paths[3].exists()
+
+
+def test_rejects_manifest_path_that_would_overwrite_active_reference(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    paths = _inputs(tmp_path)
+    monkeypatch.setattr(
+        monthly_close,
+        "_preview_manifest_path",
+        lambda *_: paths[2],
+    )
+    before = paths[2].read_bytes()
+
+    with pytest.raises(ValueError, match="must not overwrite"):
+        monthly_close.run_monthly_close(
+            paths[0], paths[2], paths[3], paths[4], paths[5],
+            as_of_date=date(2026, 12, 7),
+        )
+
+    assert paths[2].read_bytes() == before
+    assert not paths[3].exists()
