@@ -93,19 +93,27 @@ O arquivo JSON guarda o estado local do simulador. A pasta padrão `local-state/
 
 ## Executar o fechamento mensal
 
-O comando fecha o mês anterior à data de execução. Ele fica elegível na primeira segunda-feira do mês seguinte ou depois dela. Exemplo: com data de execução 7 de dezembro de 2026, a competência fechada é novembro de 2026.
+O comando fecha o mês anterior à data de execução e fica elegível na primeira segunda-feira do mês seguinte ou depois dela. A prévia é o padrão e não modifica a referência ativa, o arquivamento nem o JSON persistente do quadro.
 
-Prepare uma planilha de movimentações para a competência fechada e mantenha o arquivo de referência ativa no mês que será fechado. Execute:
+Prepare uma planilha de movimentações e uma referência ativa fictícias para a competência que será fechada. Execute primeiro a prévia:
 
 ```powershell
 operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json" --as-of 2026-12-07
 ```
 
-O argumento `--as-of` é opcional e serve para testes determinísticos; sem ele, a data local atual é utilizada. A pasta de movimentações deve conter uma planilha válida da competência. A referência ativa deve ter o cabeçalho mensal daquela competência. O arquivo JSON do quadro é obrigatório para que as tarefas simuladas sejam processadas de forma idempotente.
+Com `--as-of 2026-12-07`, a competência fechada é novembro de 2026. A prévia gera o relatório `reconciliation_2026-11.xlsx`, a candidata `reference_candidate_2026-12.xlsx` e o manifesto `monthly_close_preview_2026-11.json` no diretório de saída. As tarefas elegíveis são calculadas em memória; o caminho `--task-board` é obrigatório na CLI, mas não é lido nem gravado durante a prévia.
 
-O fechamento gera um relatório, constrói e valida a referência seguinte, arquiva a referência anterior e só então substitui o arquivo ativo. Repetir o comando após uma falha é permitido: tarefas existentes não são duplicadas e o arquivo arquivado é comparado com a origem antes de ser reutilizado.
+Abra e revise o relatório e a referência candidata. Para aplicar, execute novamente com a mesma data, as mesmas entradas e os mesmos caminhos, acrescentando os dois argumentos de confirmação:
 
-O comando é manual. Para executá-lo automaticamente na primeira segunda-feira, ainda é necessário configurar um agendador no próprio ambiente Windows ou outro sistema operacional. Consulte [Fechamento mensal](monthly-close.md) para a ordem completa e os limites.
+```powershell
+operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json" --as-of 2026-12-07 --apply --confirm-promotion 2026-11
+```
+
+A aplicação valida os hashes registrados no manifesto, valida o quadro JSON, arquiva a referência anterior, persiste as tarefas simuladas e promove a candidata. Se uma entrada ou um artefato revisado mudar depois da prévia, a aplicação é bloqueada. Para uma nova prévia com arquivos alterados, use um diretório de saída limpo.
+
+Mantenha os diretórios de movimentações, referência, arquivamento, quadro JSON e saída separados. Use exclusivamente dados sintéticos em diretórios locais isolados; não execute o comando sobre arquivos corporativos, compartilhados ou sincronizados.
+
+O comando é manual e não configura o Agendador de Tarefas do Windows ou outro agendador. Consulte [Fechamento mensal](monthly-close.md) para detalhes do fluxo e seus limites.
 
 ## Entender os contratos das planilhas
 
