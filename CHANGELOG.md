@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [1.0.0] - 2026-12-03
+## [1.0.0] - 2026-12-04
 
 ### Added
 - Complete local reconciliation workflow for validated Excel movement and reference workbooks.
