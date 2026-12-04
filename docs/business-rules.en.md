@@ -69,20 +69,20 @@ This orchestration is local. Simulated task creation runs only when a `--task-bo
 5. The `Novas empresas` worksheet lists movements from companies absent from the reference; these companies are not compared against an expected quantity.
 6. Report generation does not modify input workbooks or access external services.
 
-## Monthly close — implemented workflow
+## Monthly close — preview and application
 
-The close-month subcommand locally closes the competence immediately before the execution date. It becomes eligible on the first Monday of the new month and remains eligible on any later date, allowing recovery when the expected run did not occur. The CLI runs the command manually; the repository does not install or schedule an operating-system task.
+The `close-month` subcommand closes the competence immediately before the execution date and becomes eligible on the first Monday of the following month or later.
 
-1. The closed competence is the month immediately before the execution date. The first Monday of the following month is the earliest eligible date.
-2. The movement workbook is selected by the existing discovery rules: latest Release Date within the competence, with file modification time used only as a tie-breaker.
-3. The cutoff date is the greatest actual Release Date found in the competence. A movement on the final calendar day is not required.
-4. The execution date is used as the evaluation date. Since execution is eligible only from the first Monday of the following month, the scheduled days of the closed competence have elapsed.
-5. The Excel report is generated and `Menor` companies are processed by the local JSON task board before reference promotion.
-6. The next reference contains only companies with at least one `LIBERADO` record in the closed month. Expected quantity becomes the actual released total; scheduled days become the unique observed release days. Companies without movement are removed and newly observed companies are included.
-7. The active reference file must match the competence being closed. On a retry after promotion, the previous version is read from its archive and the active reference is checked against the reconstructed result.
-8. The candidate reference is written to a temporary workbook and read back through the input adapter. The process archives a byte-for-byte copy of the previous reference and only then atomically replaces the active path with the validated candidate.
-9. If source selection, reading, comparison, report generation, task creation, candidate validation, or archiving fails, the active reference is not promoted. The local task board and archive use idempotent rules so a retry does not duplicate tasks or overwrite a different archived file.
-10. The process is intended for sequential local runs. It does not coordinate concurrent monthly closes or schedule the command automatically.
+1. **Default preview:** calculates the comparison, generates `reconciliation_YYYY-MM.xlsx`, writes `reference_candidate_YYYY-MM.xlsx`, and creates a JSON manifest containing SHA-256 hashes for the source reference, movement workbook, report, and candidate, as well as the competence and execution date.
+2. Preview calculates eligible tasks in memory. It does not read or write the persistent task-board JSON, archive the active reference, or modify the reference workbook.
+3. Applying requires both `--apply` and `--confirm-promotion YYYY-MM`, confirming the exact competence being closed.
+4. Application must use the same `--as-of` date, files, and directories as the preview. If any input, report, or candidate changes, manifest validation stops the application. A new preview after changes requires a clean output directory.
+5. The movement, active-reference, archive, task-board, and output directories must be separate and must not be nested.
+6. Before changing persistent state, the workflow validates the JSON task board. It then archives a byte-for-byte copy of the previous reference, writes simulated tasks, and atomically promotes the validated candidate.
+7. The next reference contains only companies with at least one `LIBERADO` record in the closed month. Expected quantity becomes the actual released total; scheduled days become the unique observed release days. Companies without movement are removed and newly observed companies are included.
+8. If a failure occurs after tasks are written but before promotion, a retry can reuse the identical archive and skip existing tasks. The workflow does not coordinate concurrent executions or provide a distributed transaction across the involved files.
+
+Execution is local and manual. The manifest detects changes to reviewed artifacts since preview, but it does not replace human review, backups, or isolated directories.
 
 # Local task-board simulation
 

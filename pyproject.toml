@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "operations-reconciliation-automation"
-version = "0.1.0"
+version = "1.0.0"
 description = "A bilingual Python demo for reconciling operational releases against monthly references."
 readme = "README.md"
 requires-python = ">=3.13"

@@ -13,20 +13,25 @@ htmlcov/
 venv/
 ENV/
 
-# Local application data and generated outputs
+# Secrets and local configuration
 .env
 .env.*
 !.env.example
-data/input/*
-data/reference/*
-data/history/*
-reports/
-logs/
-control/
-archive/
-reference-archive/
-data/reference-archive/
-local-state/
+
+# Local workbook inputs, state, archives, and generated outputs
+/data/input/
+/data/movements/
+/data/reference/
+/data/references/
+/data/history/
+/data/reference-archive/
+/output/
+/reports/
+/logs/
+/control/
+/archive/
+/reference-archive/
+/local-state/
 *.sqlite3
 *.db
 

@@ -79,15 +79,25 @@ O serviço `services/task_creation.py` seleciona exclusivamente linhas com class
 
 O relatório Excel é gravado antes da simulação do quadro. Portanto, uma falha ao ler ou atualizar o arquivo JSON pode encerrar a execução com erro, embora o relatório já tenha sido produzido.
 
-## Fechamento mensal e promoção da referência
+## Fechamento mensal com prévia e aplicação explícita
 
-A função `application/monthly_close.py` coordena o fechamento da competência anterior à data de execução. Ela exige que a data seja igual ou posterior à primeira segunda-feira do mês seguinte. A seleção das movimentações reutiliza o adaptador de descoberta, e a maior data real de liberação na competência define o corte.
+A função `application/monthly_close.py` coordena o fechamento da competência anterior à data de execução. O comando só fica elegível na primeira segunda-feira do mês seguinte ou depois dela.
 
-O fluxo lê a referência ativa, calcula a comparação, gera o relatório, constrói a nova referência a partir das empresas com registros liberados e grava uma candidata em diretório temporário. A candidata é relida pelo adaptador de entrada antes de qualquer promoção. As empresas `Menor` são processadas no quadro local, a referência anterior é arquivada byte a byte e, por último, a candidata validada substitui o caminho ativo por `os.replace`.
+**A prévia é o comportamento padrão.** Ela calcula a conciliação e grava no diretório de saída:
 
-Se a execução for repetida depois da promoção, a aplicação usa o arquivo arquivado como referência de origem, verifica que a referência ativa ainda corresponde ao resultado reconstruído e repete as etapas idempotentes sem duplicar tarefas. Se houver falha antes da promoção, o caminho ativo permanece com a referência anterior. O relatório pode já existir e algumas tarefas podem ter sido criadas; a deduplicação do quadro e a validação do arquivo de arquivo permitem uma nova tentativa.
+- `reconciliation_YYYY-MM.xlsx`: relatório da competência fechada.
+- `reference_candidate_YYYY-MM.xlsx`: referência proposta para a competência seguinte.
+- `monthly_close_preview_YYYY-MM.json`: manifesto com a competência, a data de execução e hashes SHA-256 da referência de origem, da planilha de movimentações, do relatório e da candidata.
 
-O processo é destinado a execuções locais sequenciais. Não há bloqueio para coordenar múltiplos fechamentos concorrentes.
+A prévia calcula as tarefas elegíveis em memória. Não lê nem grava o quadro JSON persistente, não cria o arquivo de arquivamento e não substitui a referência ativa.
+
+Para aplicar a prévia revisada, a CLI exige simultaneamente `--apply` e `--confirm-promotion YYYY-MM`, com a competência exata que está sendo fechada. A aplicação deve reutilizar a mesma data `--as-of`, os mesmos arquivos de entrada e os mesmos caminhos usados na prévia. Os hashes e a competência/data registrados no manifesto são verificados; alterações nos arquivos revisados ou nas entradas bloqueiam a aplicação. Para produzir uma nova prévia depois de alterar entradas, relatório ou candidata, use um diretório de saída limpo.
+
+Os diretórios de movimentações, referência ativa, arquivamento, quadro de tarefas e saída devem ser separados e não podem ser aninhados uns nos outros. Essa regra evita que relatórios, manifestos ou cópias arquivadas sobrescrevam entradas e estado persistente.
+
+Na aplicação explícita, a aplicação valida primeiro o estado do quadro JSON, arquiva uma cópia byte a byte da referência anterior, persiste as tarefas simuladas e, por último, promove a candidata validada com substituição atômica. Se a promoção falhar depois da gravação de tarefas, uma nova tentativa pode reutilizar o arquivo arquivado e ignorar tarefas já existentes. A referência ativa só muda na etapa de promoção.
+
+O fluxo permanece local e sequencial. Não há coordenação entre fechamentos concorrentes nem uma transação distribuída entre arquivo JSON, relatório, arquivamento e referência ativa. Uma falha pode deixar artefatos da prévia ou tarefas persistidas antes da promoção; a repetição idempotente existe para permitir recuperação, mas não substitui backup e revisão humana.
 
 ## Limites da implementação atual
 

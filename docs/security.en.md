@@ -17,7 +17,11 @@ The current implementation:
 
 When `--task-board` is used, the local JSON file contains task titles and internal metadata with normalized company names and competences. This information may be sensitive. Use only synthetic data in demonstrations, store the file in an appropriately restricted folder, and do not commit it to Git. The default `local-state/` folder and example archive directories are ignored by `.gitignore`; alternate paths must be protected by the user.
 
-The `close-month` subcommand replaces the file supplied through `--reference` with the next competence's reference only after generating the report, processing tasks, validating the candidate workbook, and archiving a copy of the previous reference. The archive directory may contain historical operational data. Restrict its permissions, maintain appropriate backups, and do not publish it in the repository.
+The `close-month` subcommand runs in preview mode by default. Preview writes only the report, candidate reference, and manifest to the output directory; it does not modify the active reference, create the archive, or read or write the persistent task-board JSON. Effective application requires `--apply` and `--confirm-promotion YYYY-MM` with the exact competence.
+
+Before applying, the workflow checks the competence, execution date, and SHA-256 hashes of the source reference, movement workbook, report, and candidate. Application also requires the movement, active-reference, archive, task-board, and output directories to be separate and non-nested. It validates the JSON board, archives a byte-for-byte copy, persists simulated tasks, and promotes the candidate through atomic replacement. A failure after tasks are written may require a retry; deduplication keys and archive validation help prevent duplicates and incorrect overwrites.
+
+The archive directory may contain historical operational data. Restrict its permissions, maintain an independent backup, and do not publish it in the repository. The manifest helps detect changes since preview, but it is not a cryptographic signature and does not replace access controls, backups, or human review.
 
 File discovery examines only files directly inside the supplied directories. It does not recurse into subdirectories. Hidden files, Excel temporary files, empty files, and unsupported extensions are ignored. A non-empty candidate workbook that fails validation stops discovery with an explicit error.
 

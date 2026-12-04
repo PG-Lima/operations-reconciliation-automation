@@ -93,19 +93,27 @@ The JSON file stores the simulator's local state. The default `local-state/` fol
 
 ## Run the monthly close
 
-The command closes the month before the execution date. It becomes eligible on the first Monday of the following month or later. Example: with an execution date of December 7, 2026, the closed competence is November 2026.
+The command closes the month before the execution date and becomes eligible on the first Monday of the following month or later. Preview is the default and does not modify the active reference, archive, or persistent task-board JSON.
 
-Prepare a movement workbook for the closed competence and keep the active reference file on the competence being closed. Run:
+Prepare a synthetic movement workbook and active reference for the competence being closed. Run the preview first:
 
 ```powershell
 operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json" --as-of 2026-12-07
 ```
 
-The optional `--as-of` argument is intended for deterministic tests; without it, the current local date is used. The movement folder must contain a valid workbook for the competence. The active reference must have a monthly header for that same competence. The JSON task-board path is required so simulated tasks can be processed idempotently.
+With `--as-of 2026-12-07`, the closed competence is November 2026. Preview generates the `reconciliation_2026-11.xlsx` report, the `reference_candidate_2026-12.xlsx` candidate, and the `monthly_close_preview_2026-11.json` manifest under the output directory. Eligible tasks are calculated in memory; the `--task-board` path is required by the CLI but is not read or written during preview.
 
-The close generates a report, builds and validates the next reference, archives the previous reference, and only then replaces the active file. Repeating the command after a failure is supported: existing tasks are not duplicated, and the archived file is compared with the source before it is reused.
+Open and review the report and candidate reference. To apply, run the command again with the same date, inputs, and paths, adding both confirmation arguments:
 
-The command is manual. To run it automatically on the first Monday, an operating-system scheduler still needs to be configured in the Windows or other execution environment. See [Monthly close](monthly-close.en.md) for the full execution order and limitations.
+```powershell
+operations-reconciliation close-month --movement-dir "data/movements" --reference "data/reference/active-reference.xlsx" --archive-dir "data/reference-archive" --output-dir "reports" --task-board "local-state/task-board.json" --as-of 2026-12-07 --apply --confirm-promotion 2026-11
+```
+
+Application validates the hashes recorded in the manifest, validates the JSON board, archives the previous reference, persists simulated tasks, and promotes the candidate. If an input or reviewed artifact changes after preview, application is blocked. For a new preview with changed files, use a clean output directory.
+
+Keep the movement, reference, archive, task-board, and output directories separate. Use synthetic data exclusively in isolated local directories; never run the command against corporate, shared, or synchronized files.
+
+The command is manual and does not configure Windows Task Scheduler or another scheduler. See [Monthly close](monthly-close.en.md) for the full workflow and its limitations.
 
 ## Understand the workbook contracts
 

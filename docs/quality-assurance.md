@@ -92,7 +92,7 @@ O workflow .github/workflows/ci.yml executa em:
 - Pushes para a branch main.
 - Pull requests direcionados à branch main.
 
-O job utiliza Ubuntu, configura Python 3.14, instala o projeto com as dependências de desenvolvimento, executa os testes com a meta de cobertura de 100% e executa Ruff.
+A matriz combina Python 3.13 e 3.14 com Ubuntu, Windows e macOS, totalizando seis ambientes. Cada ambiente instala o projeto com as dependências de desenvolvimento, executa a suíte com meta de cobertura de statements e branches de 100% e executa Ruff.
 
 O workflow limita as permissões do token a contents: read e utiliza concorrência para cancelar uma execução anterior do mesmo grupo quando uma nova execução é iniciada.
 
@@ -121,9 +121,7 @@ Uma CI verde é uma condição importante para integração, mas não substitui 
 
 ## Limites da estratégia atual
 
-A configuração atual não inclui testes de desempenho, testes de carga, testes de compatibilidade em todas as versões de Python, testes em Windows/macOS na CI, análise estática de tipos, auditoria de vulnerabilidades ou validação automatizada de documentação.
-
-Essas verificações podem ser adicionadas conforme o escopo crescer. Até lá, não devem ser descritas como controles existentes.
+A estratégia atual não inclui testes de desempenho, testes de carga, testes em todas as versões de Python ou sistemas operacionais, análise estática de tipos, auditoria de vulnerabilidades ou validação automatizada de documentação. A matriz cobre especificamente Python 3.13 e 3.14 em Ubuntu, Windows e macOS; versões e ambientes fora dessa matriz não são validados pela CI.
 
 ## Referências internas
 

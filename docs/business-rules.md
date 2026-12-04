@@ -69,20 +69,20 @@ Essa orquestração é local. A criação de tarefas simuladas ocorre somente qu
 5. A aba `Novas empresas` apresenta movimentações de empresas ausentes da referência, sem compará-las com uma quantidade esperada.
 6. A geração do relatório não modifica as planilhas de entrada nem acessa serviços externos.
 
-## Fechamento mensal — fluxo implementado
+## Fechamento mensal — prévia e aplicação
 
-O subcomando close-month executa localmente o fechamento da competência anterior à data de execução. A execução é permitida na primeira segunda-feira do novo mês ou em qualquer data posterior, permitindo recuperar uma execução que não ocorreu no dia previsto. A CLI executa o comando manualmente; o repositório ainda não instala nem agenda uma tarefa do sistema operacional.
+O subcomando `close-month` fecha a competência anterior à data de execução e fica elegível na primeira segunda-feira do mês seguinte ou depois dela.
 
-1. A competência fechada é o mês imediatamente anterior à data de execução. A primeira segunda-feira desse mês seguinte é a data mínima de elegibilidade.
-2. O arquivo de movimentações é selecionado pelas regras de descoberta existentes: maior Data da Liberação dentro da competência e data de modificação apenas como desempate.
-3. A data de corte é a maior Data da Liberação real encontrada na competência. Não é necessário existir movimento no último dia do calendário.
-4. A data de execução é utilizada como data de avaliação. Como a execução só é elegível a partir da primeira segunda-feira do mês seguinte, os dias previstos da competência fechada já passaram.
-5. O relatório Excel é gerado e as empresas `Menor` são processadas no quadro JSON local antes da promoção da referência.
-6. A nova referência contém somente empresas com pelo menos um registro `LIBERADO` no mês fechado. A quantidade esperada passa a ser o total efetivamente liberado; os dias previstos passam a ser os dias únicos de liberação observados. Empresas sem movimentação são removidas e empresas novas são incluídas.
-7. O arquivo de referência ativo deve corresponder à competência que será fechada. Em uma repetição após a promoção, a versão anterior é lida do arquivo arquivado e a referência ativa é validada contra o resultado reconstruído.
-8. A referência candidata é gravada em um arquivo temporário e relida pelo adaptador de entrada. O processo arquiva uma cópia byte a byte da referência anterior e só então substitui atomicamente o caminho ativo pela candidata validada.
-9. Se a seleção, leitura, comparação, geração do relatório, criação de tarefas, validação da candidata ou arquivamento falhar, a referência ativa não é promovida. A tarefa local e o arquivo de arquivamento usam regras idempotentes para permitir nova tentativa sem duplicar tarefas ou sobrescrever um arquivo arquivado diferente.
-10. O processo é destinado a execuções locais sequenciais. Ele não fornece coordenação entre múltiplos fechamentos concorrentes nem agenda automaticamente o comando.
+1. **Prévia padrão:** calcula a comparação, gera `reconciliation_YYYY-MM.xlsx`, grava `reference_candidate_YYYY-MM.xlsx` e cria um manifesto JSON com hashes SHA-256 da referência de origem, movimentações, relatório e candidata, além da competência e data de execução.
+2. A prévia calcula as tarefas elegíveis em memória. Não lê nem grava o quadro JSON persistente, não arquiva a referência ativa e não modifica o arquivo de referência.
+3. Para aplicar, é obrigatório informar `--apply` e `--confirm-promotion YYYY-MM`, confirmando exatamente a competência fechada.
+4. A aplicação deve usar a mesma data `--as-of`, os mesmos arquivos e os mesmos diretórios da prévia. Se qualquer entrada, relatório ou candidata mudar, a validação do manifesto interrompe a aplicação. Uma nova prévia após alterações exige um diretório de saída limpo.
+5. Os diretórios de movimentações, referência ativa, arquivamento, quadro JSON e saída precisam ser separados e não podem ser aninhados.
+6. Antes de modificar o estado, o fluxo valida o quadro JSON. Em seguida, arquiva uma cópia byte a byte da referência anterior, grava as tarefas simuladas e promove atomicamente a candidata validada.
+7. A nova referência contém somente empresas com pelo menos um registro `LIBERADO` no mês fechado. A quantidade esperada passa a ser o total efetivamente liberado; os dias previstos passam a ser os dias únicos de liberação observados. Empresas sem movimentação são removidas e empresas novas são incluídas.
+8. Se uma falha ocorrer depois da gravação de tarefas e antes da promoção, uma nova tentativa pode reutilizar o arquivamento idêntico e ignorar tarefas já existentes. O fluxo não coordena execuções concorrentes nem oferece transação distribuída entre os arquivos envolvidos.
+
+A execução é local e manual. O manifesto detecta alterações nos artefatos revisados desde a prévia, mas não substitui revisão humana, backups ou o uso de diretórios isolados.
 
 # Simulação local do quadro de tarefas
 

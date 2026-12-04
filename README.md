@@ -1,5 +1,7 @@
 # Operations Reconciliation Automation
 
+**Current version: `1.0.0`**
+
 [![CI](https://github.com/PG-Lima/operations-reconciliation-automation/actions/workflows/ci.yml/badge.svg)](https://github.com/PG-Lima/operations-reconciliation-automation/actions/workflows/ci.yml)
 
 **English** | [Português](#português)
@@ -140,6 +142,8 @@ Use synthetic example records only. Do not commit spreadsheets exported from an 
 
 <a id="português"></a>
 # Automação de Conciliação Operacional
+
+**Versão atual: `1.0.0`**
 
 Projeto em Python que demonstra um fluxo local e reproduzível para conciliar movimentações operacionais mensais com uma referência de programação. Ele valida e descobre planilhas Excel, consolida registros liberados, compara empresas com as quantidades e datas previstas e gera um relatório Excel estruturado.
 
