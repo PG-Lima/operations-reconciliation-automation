@@ -92,7 +92,7 @@ The .github/workflows/ci.yml workflow runs on:
 - Pushes to the main branch.
 - Pull requests targeting the main branch.
 
-The job uses Ubuntu, sets up Python 3.14, installs the project with development dependencies, runs the test suite with the 100% coverage target, and runs Ruff.
+The matrix combines Python 3.13 and 3.14 with Ubuntu, Windows, and macOS, for six environments. Each environment installs the project with development dependencies, runs the suite with a 100% statement and branch coverage target, and runs Ruff.
 
 The workflow limits the token permissions to contents: read and uses concurrency to cancel an earlier run in the same group when a new run starts.
 
@@ -121,9 +121,7 @@ A green CI run is an important integration condition, but it does not replace co
 
 ## Current strategy limitations
 
-The current configuration does not include performance tests, load tests, compatibility tests across all Python versions, Windows/macOS CI runs, static type analysis, vulnerability auditing, or automated documentation validation.
-
-These checks can be added as the scope grows. Until then, they must not be described as existing controls.
+The current strategy does not include performance tests, load tests, tests on every Python version or operating system, static type analysis, vulnerability auditing, or automated documentation validation. The matrix specifically covers Python 3.13 and 3.14 on Ubuntu, Windows, and macOS; versions and environments outside this matrix are not validated by CI.
 
 ## Internal references
 
