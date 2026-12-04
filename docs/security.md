@@ -17,7 +17,11 @@ A implementação atual:
 
 Quando `--task-board` é utilizado, o JSON local contém os títulos das tarefas e metadados internos com nomes normalizados de empresas e competências. Esses dados podem ser sensíveis. Utilize apenas dados fictícios em demonstrações, armazene o arquivo em uma pasta com acesso adequado e não o envie ao Git. A pasta padrão `local-state/` e as pastas de arquivamento de exemplo são ignoradas pelo `.gitignore`; caminhos alternativos precisam ser protegidos pelo usuário.
 
-O subcomando `close-month` substitui o arquivo informado em `--reference` pela referência da próxima competência somente depois de gerar o relatório, processar tarefas, validar a planilha candidata e arquivar uma cópia da referência anterior. O diretório de arquivamento pode conter dados operacionais históricos. Restrinja suas permissões, mantenha backup adequado e não o publique no repositório.
+O subcomando `close-month` executa uma prévia por padrão. A prévia grava somente o relatório, a referência candidata e o manifesto no diretório de saída; não modifica a referência ativa, não cria o arquivamento e não lê nem grava o quadro JSON persistente. A aplicação efetiva exige `--apply` e `--confirm-promotion YYYY-MM` com a competência exata.
+
+Antes de aplicar, o fluxo confere a competência, a data de execução e os hashes SHA-256 da referência de origem, da planilha de movimentações, do relatório e da candidata. A aplicação também exige que os diretórios de movimentações, referência ativa, arquivamento, quadro de tarefas e saída sejam separados e não aninhados. Ela valida o quadro JSON, arquiva uma cópia byte a byte, persiste as tarefas simuladas e promove a candidata por substituição atômica. Uma falha após a gravação das tarefas pode exigir nova tentativa; as chaves de deduplicação e a validação do arquivamento ajudam a evitar duplicações e sobrescritas incorretas.
+
+O diretório de arquivamento pode conter dados operacionais históricos. Restrinja suas permissões, mantenha backup independente e não o publique no repositório. O manifesto ajuda a detectar alterações desde a prévia, mas não é uma assinatura criptográfica nem substitui controle de acesso, backup ou revisão humana.
 
 A descoberta de arquivos examina somente os arquivos diretamente contidos nos diretórios fornecidos. Ela não percorre subpastas. Arquivos ocultos, temporários do Excel, vazios e com extensões não suportadas são ignorados. Uma planilha candidata não vazia que falhe na validação interrompe a descoberta com erro explícito.
 
