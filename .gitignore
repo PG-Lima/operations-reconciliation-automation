@@ -1,41 +1,38 @@
-# Python
+# Python environments and caches
+.venv/
+venv/
+ENV/
 __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
-.coverage
-.coverage.*
+.coverage*
 htmlcov/
-
-# Virtual environments
-.venv/
-venv/
-ENV/
 
 # Secrets and local configuration
 .env
 .env.*
 !.env.example
+secrets/
+*.pem
+*.key
 
-# Local workbook inputs, state, archives, and generated outputs
-/data/input/
-/data/movements/
-/data/reference/
-/data/references/
-/data/history/
-/data/reference-archive/
-/output/
-/reports/
-/logs/
-/control/
-/archive/
-/reference-archive/
-/local-state/
-*.sqlite3
-*.db
+# Operational data, reports, archives, logs and local state
+dados/
+logs/
+relatorios/
+controle/
+reports/
+output/
+archive/
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.jsonl
 
-# Editors / OS
+# OS/editor
 .vscode/
 .idea/
 .DS_Store

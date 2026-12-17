@@ -1,1 +1,0 @@
-"""Application-independent domain services."""
